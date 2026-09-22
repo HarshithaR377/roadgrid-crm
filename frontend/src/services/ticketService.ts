@@ -1,0 +1,112 @@
+import type {
+  CommunicationChannel,
+  CreateTicketInput,
+  EscalationLevel,
+  Priority,
+  Ticket,
+  TicketStatus,
+  TroubleshootResult,
+  UpdateTicketInput,
+} from '@/types';
+import { get, post, put } from './apiClient';
+
+export interface TicketFilters {
+  query?: string;
+  status?: TicketStatus | 'All';
+  priority?: Priority | 'All';
+  category?: string | 'All';
+  engineerId?: string | 'All';
+  customerId?: string;
+  chargerId?: string;
+}
+
+function buildQuery(filters: TicketFilters): string {
+  const params = new URLSearchParams();
+  if (filters.query) params.set('q', filters.query);
+  if (filters.status && filters.status !== 'All') params.set('status', filters.status);
+  if (filters.priority && filters.priority !== 'All') params.set('priority', filters.priority);
+  if (filters.category && filters.category !== 'All') params.set('category', filters.category);
+  if (filters.engineerId && filters.engineerId !== 'All') params.set('engineerId', filters.engineerId);
+  if (filters.customerId) params.set('customerId', filters.customerId);
+  if (filters.chargerId) params.set('chargerId', filters.chargerId);
+  const qs = params.toString();
+  return qs ? `?${qs}` : '';
+}
+
+// ===================== Reads =====================
+
+export async function getTickets(filters: TicketFilters = {}): Promise<Ticket[]> {
+  return get<Ticket[]>(`/tickets${buildQuery(filters)}`);
+}
+
+export async function getTicketById(id: string): Promise<Ticket> {
+  return get<Ticket>(`/tickets/${encodeURIComponent(id)}`);
+}
+
+// ===================== Writes =====================
+
+export async function createTicket(input: CreateTicketInput): Promise<Ticket> {
+  return post<Ticket>('/tickets', input);
+}
+
+export async function updateTicket(id: string, patch: UpdateTicketInput): Promise<Ticket> {
+  return put<Ticket>(`/tickets/${encodeURIComponent(id)}`, patch);
+}
+
+export async function changeTicketStatus(id: string, status: TicketStatus): Promise<Ticket> {
+  return put<Ticket>(`/tickets/${encodeURIComponent(id)}/status`, { status });
+}
+
+export async function changeTicketPriority(id: string, priority: Priority): Promise<Ticket> {
+  return put<Ticket>(`/tickets/${encodeURIComponent(id)}/priority`, { priority });
+}
+
+export async function assignEngineer(ticketId: string, engineerId: string): Promise<Ticket> {
+  return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/assign`, { engineerId });
+}
+
+export async function addComment(ticketId: string, text: string, author = 'CS Agent'): Promise<Ticket> {
+  return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/comments`, { text, author });
+}
+
+export async function uploadAttachment(ticketId: string): Promise<Ticket> {
+  return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/attachments`, {});
+}
+
+export async function updateTroubleshootingStep(
+  ticketId: string,
+  stepIndex: number,
+  result: TroubleshootResult,
+): Promise<Ticket> {
+  return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/troubleshooting`, { stepIndex, result });
+}
+
+export async function saveServiceNote(
+  ticketId: string,
+  note: { diagnosis: string; rootCause: string; actionTaken: string },
+): Promise<Ticket> {
+  return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/service-note`, note);
+}
+
+export async function escalateTicket(
+  ticketId: string,
+  payload: { level: EscalationLevel; reason: string; comments: string },
+): Promise<Ticket> {
+  return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/escalate`, payload);
+}
+
+export async function resolveTicket(ticketId: string): Promise<Ticket> {
+  return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/resolve`, {});
+}
+
+export async function closeTicket(ticketId: string): Promise<Ticket> {
+  return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/close`, {});
+}
+
+export async function sendCommunication(
+  ticketId: string,
+  channel: CommunicationChannel,
+  message: string,
+): Promise<Ticket> {
+  return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/communications`, { channel, message });
+}

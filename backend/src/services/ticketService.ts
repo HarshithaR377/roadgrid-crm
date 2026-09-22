@@ -1,0 +1,321 @@
+import { pool, withTransaction } from '../config/db';
+import { ApiError } from '../utils/ApiError';
+import { SLA_HOURS, TROUBLESHOOTING_STEPS, nextTicketNumber } from '../utils/domain';
+import type {
+  Ticket, CreateTicketInput, UpdateTicketInput, TicketStatus, Priority,
+  CommunicationChannel, EscalationLevel, TroubleshootResult,
+} from '../types';
+
+export interface TicketFilters {
+  query?: string;
+  status?: TicketStatus | 'All';
+  priority?: Priority | 'All';
+  category?: string | 'All';
+  engineerId?: string | 'All';
+  customerId?: string;
+  chargerId?: string;
+}
+
+async function assembleTicket(id: string): Promise<Ticket> {
+  const [ticketRes, attRes, tsRes, commentRes, commRes, timelineRes] = await Promise.all([
+    pool.query(`SELECT * FROM tickets WHERE id = $1`, [id]),
+    pool.query(`SELECT name, type FROM attachments WHERE ticket_id = $1 ORDER BY id`, [id]),
+    pool.query(`SELECT step, result FROM ticket_troubleshooting_steps WHERE ticket_id = $1 ORDER BY step_index`, [id]),
+    pool.query(`SELECT author, text, created_at FROM ticket_comments WHERE ticket_id = $1 ORDER BY created_at`, [id]),
+    pool.query(`SELECT channel, message, created_at FROM ticket_communications WHERE ticket_id = $1 ORDER BY created_at`, [id]),
+    pool.query(`SELECT actor, text, created_at FROM ticket_activities WHERE ticket_id = $1 ORDER BY created_at`, [id]),
+  ]);
+
+  const row = ticketRes.rows[0];
+  if (!row) throw ApiError.notFound(`Ticket ${id} not found`);
+
+  const ticket: Ticket = {
+    id: row.id,
+    customerId: row.customer_id,
+    chargerId: row.charger_id,
+    category: row.category,
+    subCategory: row.sub_category,
+    description: row.description,
+    priority: row.priority,
+    source: row.source,
+    status: row.status,
+    assignedEngineerId: row.assigned_engineer_id,
+    createdDate: new Date(row.created_date).toISOString(),
+    slaHours: row.sla_hours,
+    attachments: attRes.rows,
+    troubleshooting: tsRes.rows,
+    comments: commentRes.rows.map((c) => ({ time: new Date(c.created_at).toISOString(), author: c.author, text: c.text })),
+    communications: commRes.rows.map((c) => ({ channel: c.channel, time: new Date(c.created_at).toISOString(), message: c.message })),
+    escalation: row.escalation_level
+      ? {
+          level: row.escalation_level,
+          reason: row.escalation_reason,
+          comments: row.escalation_comments,
+          raisedAt: new Date(row.escalation_raised_at).toISOString(),
+        }
+      : null,
+    diagnosis: row.diagnosis,
+    rootCause: row.root_cause,
+    actionTaken: row.action_taken,
+    timeline: timelineRes.rows.map((t) => ({ time: new Date(t.created_at).toISOString(), actor: t.actor, text: t.text })),
+  };
+  return ticket;
+}
+
+async function pushTimeline(client: import('pg').PoolClient, ticketId: string, text: string, actor = 'CS Agent') {
+  await client.query(`INSERT INTO ticket_activities (ticket_id, actor, text) VALUES ($1,$2,$3)`, [ticketId, actor, text]);
+}
+
+// ===================== Reads =====================
+
+export async function getTickets(filters: TicketFilters = {}): Promise<Ticket[]> {
+  const clauses: string[] = [];
+  const values: any[] = [];
+
+  if (filters.customerId) { values.push(filters.customerId); clauses.push(`t.customer_id = $${values.length}`); }
+  if (filters.chargerId) { values.push(filters.chargerId); clauses.push(`t.charger_id = $${values.length}`); }
+  if (filters.status && filters.status !== 'All') { values.push(filters.status); clauses.push(`t.status = $${values.length}`); }
+  if (filters.priority && filters.priority !== 'All') { values.push(filters.priority); clauses.push(`t.priority = $${values.length}`); }
+  if (filters.category && filters.category !== 'All') { values.push(filters.category); clauses.push(`t.category = $${values.length}`); }
+  if (filters.engineerId && filters.engineerId !== 'All') { values.push(filters.engineerId); clauses.push(`t.assigned_engineer_id = $${values.length}`); }
+  if (filters.query) {
+    values.push(`%${filters.query}%`);
+    const i = values.length;
+    clauses.push(`(t.id ILIKE $${i} OR COALESCE(t.charger_id,'') ILIKE $${i} OR c.name ILIKE $${i} OR c.phone ILIKE $${i})`);
+  }
+
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const { rows } = await pool.query(
+    `SELECT t.id FROM tickets t LEFT JOIN customers c ON c.id = t.customer_id
+     ${where} ORDER BY t.created_date DESC`,
+    values,
+  );
+  return Promise.all(rows.map((r) => assembleTicket(r.id)));
+}
+
+export async function getTicketById(id: string): Promise<Ticket> {
+  return assembleTicket(id);
+}
+
+// ===================== Writes =====================
+
+export async function createTicket(input: CreateTicketInput): Promise<Ticket> {
+  const id = await nextTicketNumber();
+  const slaHours = SLA_HOURS[input.priority];
+  const steps = TROUBLESHOOTING_STEPS[input.category] ?? TROUBLESHOOTING_STEPS.Other;
+
+  await withTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO tickets (id, customer_id, charger_id, category, sub_category, description, priority, source, status, sla_hours)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'New',$9)`,
+      [id, input.customerId, input.chargerId, input.category, input.subCategory ?? 'General', input.description, input.priority, input.source, slaHours],
+    );
+
+    for (const [i, step] of steps.entries()) {
+      await client.query(
+        `INSERT INTO ticket_troubleshooting_steps (ticket_id, step_index, step, result) VALUES ($1,$2,$3,'Pending')`,
+        [id, i, step],
+      );
+    }
+
+    for (const att of input.attachments ?? []) {
+      await client.query(`INSERT INTO attachments (ticket_id, name, type) VALUES ($1,$2,$3)`, [id, att.name, att.type]);
+    }
+
+    await pushTimeline(client, id, `Customer complaint received via ${input.source}.`, 'System');
+    await pushTimeline(client, id, `Ticket ${id} automatically created.`, 'System');
+  });
+
+  return assembleTicket(id);
+}
+
+export async function updateTicket(id: string, patch: UpdateTicketInput): Promise<Ticket> {
+  await assembleTicket(id); // 404 if missing
+  const colMap: Record<string, string> = {
+    status: 'status', priority: 'priority', diagnosis: 'diagnosis', rootCause: 'root_cause', actionTaken: 'action_taken',
+  };
+  const sets: string[] = [];
+  const values: any[] = [];
+  Object.entries(colMap).forEach(([key, col]) => {
+    const val = (patch as any)[key];
+    if (val !== undefined) {
+      values.push(val);
+      sets.push(`${col} = $${values.length}`);
+    }
+  });
+  if (sets.length) {
+    values.push(id);
+    await pool.query(`UPDATE tickets SET ${sets.join(', ')} WHERE id = $${values.length}`, values);
+  }
+  return assembleTicket(id);
+}
+
+export async function changeTicketStatus(id: string, status: TicketStatus): Promise<Ticket> {
+  await withTransaction(async (client) => {
+    const { rowCount } = await client.query(`UPDATE tickets SET status = $1 WHERE id = $2`, [status, id]);
+    if (!rowCount) throw ApiError.notFound(`Ticket ${id} not found`);
+    await pushTimeline(client, id, `Status changed to ${status}.`);
+  });
+  return assembleTicket(id);
+}
+
+export async function changeTicketPriority(id: string, priority: Priority): Promise<Ticket> {
+  await withTransaction(async (client) => {
+    const { rowCount } = await client.query(
+      `UPDATE tickets SET priority = $1, sla_hours = $2 WHERE id = $3`,
+      [priority, SLA_HOURS[priority], id],
+    );
+    if (!rowCount) throw ApiError.notFound(`Ticket ${id} not found`);
+    await pushTimeline(client, id, `Priority changed to ${priority}.`);
+  });
+  return assembleTicket(id);
+}
+
+export async function assignEngineer(ticketId: string, engineerId: string, assignedBy?: string): Promise<Ticket> {
+  await withTransaction(async (client) => {
+    const engRes = await client.query(`SELECT id, name FROM engineers WHERE id = $1`, [engineerId]);
+    if (!engRes.rows[0]) throw ApiError.notFound(`Engineer ${engineerId} not found`);
+    const engineer = engRes.rows[0];
+
+    const tRes = await client.query(`SELECT status FROM tickets WHERE id = $1`, [ticketId]);
+    if (!tRes.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
+    const newStatus = tRes.rows[0].status === 'New' ? 'Assigned' : tRes.rows[0].status;
+
+    await client.query(`UPDATE tickets SET assigned_engineer_id = $1, status = $2 WHERE id = $3`, [engineerId, newStatus, ticketId]);
+    await client.query(`INSERT INTO ticket_assignments (ticket_id, engineer_id, assigned_by) VALUES ($1,$2,$3)`, [ticketId, engineerId, assignedBy ?? null]);
+    await pushTimeline(client, ticketId, `Ticket assigned to ${engineer.name}.`);
+    await client.query(
+      `INSERT INTO ticket_communications (ticket_id, channel, message) VALUES ($1,'SMS',$2)`,
+      [ticketId, `Your RoadGrid support ticket ${ticketId} has been assigned to our service engineer. Current status: ${newStatus}.`],
+    );
+  });
+  return assembleTicket(ticketId);
+}
+
+export async function addComment(ticketId: string, text: string, author = 'CS Agent'): Promise<Ticket> {
+  await withTransaction(async (client) => {
+    const t = await client.query(`SELECT id FROM tickets WHERE id = $1`, [ticketId]);
+    if (!t.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
+    await client.query(`INSERT INTO ticket_comments (ticket_id, author, text) VALUES ($1,$2,$3)`, [ticketId, author, text]);
+    await pushTimeline(client, ticketId, `Comment added: "${text}"`, author);
+  });
+  return assembleTicket(ticketId);
+}
+
+export async function uploadAttachment(ticketId: string, name?: string, type: string = 'image'): Promise<Ticket> {
+  await withTransaction(async (client) => {
+    const t = await client.query(`SELECT id FROM tickets WHERE id = $1`, [ticketId]);
+    if (!t.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
+    const countRes = await client.query(`SELECT count(*)::int AS n FROM attachments WHERE ticket_id = $1`, [ticketId]);
+    const n = countRes.rows[0].n + 1;
+    await client.query(`INSERT INTO attachments (ticket_id, name, type) VALUES ($1,$2,$3)`, [ticketId, name ?? `attachment_${n}.jpg`, type]);
+    await pushTimeline(client, ticketId, 'New attachment uploaded.');
+  });
+  return assembleTicket(ticketId);
+}
+
+export async function updateTroubleshootingStep(ticketId: string, stepIndex: number, result: TroubleshootResult): Promise<Ticket> {
+  const { rowCount } = await pool.query(
+    `UPDATE ticket_troubleshooting_steps SET result = $1 WHERE ticket_id = $2 AND step_index = $3`,
+    [result, ticketId, stepIndex],
+  );
+  if (!rowCount) throw ApiError.badRequest('Invalid troubleshooting step index');
+  return assembleTicket(ticketId);
+}
+
+export async function saveServiceNote(
+  ticketId: string,
+  note: { diagnosis: string; rootCause: string; actionTaken: string },
+): Promise<Ticket> {
+  await withTransaction(async (client) => {
+    const t = await client.query(
+      `UPDATE tickets SET diagnosis = $1, root_cause = $2, action_taken = $3 WHERE id = $4 RETURNING assigned_engineer_id`,
+      [note.diagnosis, note.rootCause, note.actionTaken, ticketId],
+    );
+    if (!t.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
+    let actorName = 'Engineer';
+    if (t.rows[0].assigned_engineer_id) {
+      const e = await client.query(`SELECT name FROM engineers WHERE id = $1`, [t.rows[0].assigned_engineer_id]);
+      if (e.rows[0]) actorName = e.rows[0].name;
+    }
+    await pushTimeline(client, ticketId, 'Service note updated — diagnosis and action taken recorded.', actorName);
+  });
+  return assembleTicket(ticketId);
+}
+
+export async function escalateTicket(
+  ticketId: string,
+  payload: { level: EscalationLevel; reason: string; comments: string },
+): Promise<Ticket> {
+  await withTransaction(async (client) => {
+    const t = await client.query(
+      `UPDATE tickets
+       SET escalation_level = $1, escalation_reason = $2, escalation_comments = $3, escalation_raised_at = now(), status = 'Escalated'
+       WHERE id = $4 RETURNING assigned_engineer_id`,
+      [payload.level, payload.reason, payload.comments, ticketId],
+    );
+    if (!t.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
+    let actorName = 'CS Agent';
+    if (t.rows[0].assigned_engineer_id) {
+      const e = await client.query(`SELECT name FROM engineers WHERE id = $1`, [t.rows[0].assigned_engineer_id]);
+      if (e.rows[0]) actorName = e.rows[0].name;
+    }
+    await pushTimeline(client, ticketId, `Ticket escalated to ${payload.level} — ${payload.reason}.`, actorName);
+  });
+  return assembleTicket(ticketId);
+}
+
+export async function resolveTicket(ticketId: string): Promise<Ticket> {
+  await withTransaction(async (client) => {
+    const t = await client.query(
+      `UPDATE tickets SET status = 'Resolved' WHERE id = $1 RETURNING assigned_engineer_id, root_cause, action_taken`,
+      [ticketId],
+    );
+    if (!t.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
+    let actorName = 'Engineer';
+    if (t.rows[0].assigned_engineer_id) {
+      const e = await client.query(`SELECT name FROM engineers WHERE id = $1`, [t.rows[0].assigned_engineer_id]);
+      if (e.rows[0]) actorName = e.rows[0].name;
+    }
+    await pushTimeline(client, ticketId, `Issue identified: ${t.rows[0].root_cause || 'diagnosed on site'}.`, actorName);
+    await pushTimeline(client, ticketId, `Repair completed. ${t.rows[0].action_taken || 'Fault rectified.'}`, actorName);
+    await pushTimeline(client, ticketId, 'Ticket marked Resolved.', actorName);
+    await client.query(
+      `INSERT INTO ticket_communications (ticket_id, channel, message) VALUES ($1,'WhatsApp',$2)`,
+      [ticketId, `Your RoadGrid support ticket ${ticketId} has been resolved. Status: Resolved.`],
+    );
+
+    // Record in service_history now that it's resolved.
+    const details = await client.query(
+      `SELECT customer_id, charger_id, category, assigned_engineer_id, diagnosis, action_taken, created_date FROM tickets WHERE id = $1`,
+      [ticketId],
+    );
+    const d = details.rows[0];
+    await client.query(
+      `INSERT INTO service_history (ticket_id, customer_id, charger_id, category, engineer_id, diagnosis, action_taken, service_date)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,now())`,
+      [ticketId, d.customer_id, d.charger_id, d.category, d.assigned_engineer_id, d.diagnosis, d.action_taken],
+    );
+  });
+  return assembleTicket(ticketId);
+}
+
+export async function closeTicket(ticketId: string): Promise<Ticket> {
+  await withTransaction(async (client) => {
+    const { rowCount } = await client.query(`UPDATE tickets SET status = 'Closed' WHERE id = $1`, [ticketId]);
+    if (!rowCount) throw ApiError.notFound(`Ticket ${ticketId} not found`);
+    await pushTimeline(client, ticketId, 'Customer confirmed resolution. Ticket closed.');
+  });
+  return assembleTicket(ticketId);
+}
+
+export async function sendCommunication(ticketId: string, channel: CommunicationChannel, message: string): Promise<Ticket> {
+  await withTransaction(async (client) => {
+    const t = await client.query(`SELECT id FROM tickets WHERE id = $1`, [ticketId]);
+    if (!t.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
+    await client.query(`INSERT INTO ticket_communications (ticket_id, channel, message) VALUES ($1,$2,$3)`, [ticketId, channel, message]);
+    await client.query(`INSERT INTO notifications (ticket_id, channel, message) VALUES ($1,$2,$3)`, [ticketId, channel, message]);
+    await pushTimeline(client, ticketId, `Customer notified via ${channel}.`);
+  });
+  return assembleTicket(ticketId);
+}

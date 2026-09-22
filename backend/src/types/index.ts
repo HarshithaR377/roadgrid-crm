@@ -1,0 +1,222 @@
+// Mirrors the frontend's src/types/*.ts contracts so JSON responses from this
+// API are drop-in compatible with what the React app already expects.
+
+export type Priority = 'Low' | 'Medium' | 'High' | 'Critical';
+
+export type TicketStatus =
+  | 'New'
+  | 'Assigned'
+  | 'In Progress'
+  | 'Waiting for Customer'
+  | 'Escalated'
+  | 'Resolved'
+  | 'Closed';
+
+export type ComplaintCategory =
+  | 'Charger Not Working'
+  | 'Charging Failure'
+  | 'App Not Working'
+  | 'RFID Issue'
+  | 'Display Issue'
+  | 'Payment Issue'
+  | 'Connectivity Issue'
+  | 'Installation Issue'
+  | 'Physical Damage'
+  | 'Overheating'
+  | 'Other';
+
+export type TicketSource =
+  | 'Phone Call'
+  | 'WhatsApp'
+  | 'Email'
+  | 'Website'
+  | 'Mobile App'
+  | 'Engineer'
+  | 'Customer Portal';
+
+export type ChargerType = 'AC' | 'DC';
+export type ChargerStatus = 'Online' | 'Offline' | 'Fault' | 'Under Maintenance';
+export type WarrantyStatus = 'Active' | 'Expiring Soon' | 'Expired';
+export type EngineerAvailability = 'Available' | 'Busy';
+export type EngineerSpecialization = 'AC Chargers' | 'DC Chargers';
+export type EscalationLevel =
+  | 'Level 1 – Support Engineer'
+  | 'Level 2 – Senior Engineer'
+  | 'Level 3 – Technical Team'
+  | 'Level 4 – Management';
+export type CommunicationChannel = 'SMS' | 'Email' | 'WhatsApp';
+export type TroubleshootResult = 'Passed' | 'Failed' | 'Not Applicable' | 'Pending';
+export type AttachmentType = 'photo' | 'video' | 'doc' | 'image';
+export type UserRole = 'ADMIN' | 'SUPPORT_AGENT' | 'ENGINEER' | 'MANAGER';
+
+export interface Customer {
+  id: string;
+  name: string;
+  company: string;
+  phone: string;
+  email: string;
+  location: string;
+  chargerIds: string[];
+  activeTickets: number;
+  warrantyStatus: WarrantyStatus | 'N/A';
+  lastServiceDate: string | null;
+}
+
+export interface Charger {
+  id: string;
+  model: string;
+  type: ChargerType;
+  power: string;
+  installDate: string;
+  warrantyStart: string;
+  warrantyEnd: string;
+  firmware: string;
+  status: ChargerStatus;
+  lastMaintenance: string;
+  customerId: string;
+  location: string;
+  address?: string;
+  replacedFromSerial?: string | null;
+}
+
+export interface Engineer {
+  id: string;
+  name: string;
+  empId: string;
+  location: string;
+  specialization: EngineerSpecialization;
+  status: EngineerAvailability;
+  phone: string;
+  openTicketsCount: number;
+  totalTickets: number;
+}
+
+export interface TimelineEvent {
+  time: string;
+  actor: string;
+  text: string;
+}
+
+export interface TicketComment {
+  time: string;
+  author: string;
+  text: string;
+}
+
+export interface CommunicationLogEntry {
+  channel: CommunicationChannel;
+  time: string;
+  message: string;
+}
+
+export interface TroubleshootingStep {
+  step: string;
+  result: TroubleshootResult;
+}
+
+export interface EscalationInfo {
+  level: EscalationLevel;
+  reason: string;
+  comments: string;
+  raisedAt: string;
+}
+
+export interface Attachment {
+  name: string;
+  type: AttachmentType;
+}
+
+export interface Ticket {
+  id: string;
+  customerId: string;
+  chargerId: string | null;
+  category: ComplaintCategory;
+  subCategory: string;
+  description: string;
+  priority: Priority;
+  source: TicketSource;
+  status: TicketStatus;
+  assignedEngineerId: string | null;
+  createdDate: string;
+  slaHours: number;
+  attachments: Attachment[];
+  troubleshooting: TroubleshootingStep[];
+  comments: TicketComment[];
+  communications: CommunicationLogEntry[];
+  escalation: EscalationInfo | null;
+  diagnosis: string;
+  rootCause: string;
+  actionTaken: string;
+  timeline: TimelineEvent[];
+}
+
+export interface CreateTicketInput {
+  customerId: string;
+  chargerId: string | null;
+  category: ComplaintCategory;
+  subCategory?: string;
+  description: string;
+  priority: Priority;
+  source: TicketSource;
+  attachments?: Attachment[];
+}
+
+export type UpdateTicketInput = Partial<
+  Pick<Ticket, 'status' | 'priority' | 'diagnosis' | 'rootCause' | 'actionTaken'>
+>;
+
+export interface WarrantyRecord {
+  chargerId: string;
+  customerId: string;
+  model: string;
+  warrantyStart: string;
+  warrantyEnd: string;
+  status: WarrantyStatus;
+  daysLeft: number;
+}
+
+export interface ServiceHistoryRecord {
+  ticketId: string;
+  customerId: string;
+  chargerId: string | null;
+  category: string;
+  engineerId: string | null;
+  diagnosis: string;
+  actionTaken: string;
+  date: string;
+}
+
+export interface StatCardData {
+  label: string;
+  value: number;
+  icon: string;
+}
+
+export interface DistributionSlice {
+  label: string;
+  value: number;
+  tone?: string;
+}
+
+export interface TrendPoint {
+  label: string;
+  value: number;
+}
+
+// ===================== Auth =====================
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  engineerId: string | null;
+}
+
+declare global {
+  namespace Express {
+    interface Request {
+      user?: AuthUser;
+    }
+  }
+}

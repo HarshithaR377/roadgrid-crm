@@ -1,0 +1,294 @@
+-- ============================================================================
+-- RoadGrid CRM — PostgreSQL schema
+-- Mirrors the entities and enums used by the React/TypeScript frontend
+-- (src/types/*.ts). Run via `npm run migrate`.
+-- ============================================================================
+
+CREATE EXTENSION IF NOT EXISTS "pgcrypto"; -- gen_random_uuid()
+
+-- ===================== Enums =====================
+
+DO $$ BEGIN
+  CREATE TYPE user_role AS ENUM ('ADMIN', 'SUPPORT_AGENT', 'ENGINEER', 'MANAGER');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  CREATE TYPE priority AS ENUM ('Low', 'Medium', 'High', 'Critical');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  CREATE TYPE ticket_status AS ENUM (
+    'New', 'Assigned', 'In Progress', 'Waiting for Customer', 'Escalated', 'Resolved', 'Closed'
+  );
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  CREATE TYPE complaint_category AS ENUM (
+    'Charger Not Working', 'Charging Failure', 'App Not Working', 'RFID Issue',
+    'Display Issue', 'Payment Issue', 'Connectivity Issue', 'Installation Issue',
+    'Physical Damage', 'Overheating', 'Other'
+  );
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  CREATE TYPE ticket_source AS ENUM (
+    'Phone Call', 'WhatsApp', 'Email', 'Website', 'Mobile App', 'Engineer', 'Customer Portal'
+  );
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  CREATE TYPE charger_type AS ENUM ('AC', 'DC');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  CREATE TYPE charger_status AS ENUM ('Online', 'Offline', 'Fault', 'Under Maintenance');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  CREATE TYPE engineer_availability AS ENUM ('Available', 'Busy');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  CREATE TYPE engineer_specialization AS ENUM ('AC Chargers', 'DC Chargers');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  CREATE TYPE escalation_level AS ENUM (
+    'Level 1 – Support Engineer', 'Level 2 – Senior Engineer',
+    'Level 3 – Technical Team', 'Level 4 – Management'
+  );
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  CREATE TYPE communication_channel AS ENUM ('SMS', 'Email', 'WhatsApp');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  CREATE TYPE troubleshoot_result AS ENUM ('Passed', 'Failed', 'Not Applicable', 'Pending');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  CREATE TYPE attachment_type AS ENUM ('photo', 'video', 'doc', 'image');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- ===================== Users (auth) =====================
+
+CREATE TABLE IF NOT EXISTS users (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name          TEXT NOT NULL,
+  email         TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role          user_role NOT NULL DEFAULT 'SUPPORT_AGENT',
+  engineer_id   TEXT NULL, -- links a login to an engineers row, if role = ENGINEER
+  is_active     BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ===================== Customers =====================
+
+CREATE TABLE IF NOT EXISTS customers (
+  id         TEXT PRIMARY KEY, -- e.g. RG-CUS-0001
+  name       TEXT NOT NULL,
+  company    TEXT NOT NULL,
+  phone      TEXT NOT NULL,
+  email      TEXT NOT NULL,
+  location   TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_customers_location ON customers (location);
+CREATE INDEX IF NOT EXISTS idx_customers_name ON customers (lower(name));
+
+-- ===================== Engineers =====================
+
+CREATE TABLE IF NOT EXISTS engineers (
+  id             TEXT PRIMARY KEY, -- e.g. ENG-001
+  name           TEXT NOT NULL,
+  emp_id         TEXT NOT NULL UNIQUE,
+  location       TEXT NOT NULL,
+  specialization engineer_specialization NOT NULL,
+  status         engineer_availability NOT NULL DEFAULT 'Available',
+  phone          TEXT NOT NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE users
+  ADD CONSTRAINT fk_users_engineer FOREIGN KEY (engineer_id) REFERENCES engineers (id) ON DELETE SET NULL;
+
+-- ===================== Chargers =====================
+
+CREATE TABLE IF NOT EXISTS chargers (
+  id               TEXT PRIMARY KEY, -- serial number, e.g. RG-DC-120-10001
+  model            TEXT NOT NULL,
+  type             charger_type NOT NULL,
+  power            TEXT NOT NULL,
+  install_date     DATE NOT NULL,
+  warranty_start   DATE NOT NULL,
+  warranty_end     DATE NOT NULL,
+  firmware         TEXT NOT NULL,
+  status           charger_status NOT NULL DEFAULT 'Online',
+  last_maintenance DATE,
+  customer_id      TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+  location         TEXT NOT NULL,
+  address          TEXT NOT NULL DEFAULT '',
+  replaced_from_serial TEXT NULL REFERENCES chargers (id) ON DELETE SET NULL,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE chargers ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
+ALTER TABLE chargers ADD COLUMN IF NOT EXISTS replaced_from_serial TEXT NULL REFERENCES chargers (id) ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_chargers_customer ON chargers (customer_id);
+CREATE INDEX IF NOT EXISTS idx_chargers_status ON chargers (status);
+CREATE INDEX IF NOT EXISTS idx_chargers_warranty_end ON chargers (warranty_end);
+
+-- ===================== Tickets =====================
+
+CREATE TABLE IF NOT EXISTS tickets (
+  id                   TEXT PRIMARY KEY, -- e.g. RG-TKT-2026-00125
+  customer_id          TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+  charger_id           TEXT NULL REFERENCES chargers (id) ON DELETE SET NULL,
+  category             complaint_category NOT NULL,
+  sub_category         TEXT NOT NULL DEFAULT 'General',
+  description          TEXT NOT NULL,
+  priority             priority NOT NULL,
+  source               ticket_source NOT NULL,
+  status               ticket_status NOT NULL DEFAULT 'New',
+  assigned_engineer_id TEXT NULL REFERENCES engineers (id) ON DELETE SET NULL,
+  created_date         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  sla_hours            INTEGER NOT NULL,
+  diagnosis            TEXT NOT NULL DEFAULT '',
+  root_cause           TEXT NOT NULL DEFAULT '',
+  action_taken         TEXT NOT NULL DEFAULT '',
+  escalation_level     escalation_level NULL,
+  escalation_reason    TEXT NULL,
+  escalation_comments  TEXT NULL,
+  escalation_raised_at TIMESTAMPTZ NULL,
+  updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_tickets_customer ON tickets (customer_id);
+CREATE INDEX IF NOT EXISTS idx_tickets_charger ON tickets (charger_id);
+CREATE INDEX IF NOT EXISTS idx_tickets_engineer ON tickets (assigned_engineer_id);
+CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets (status);
+CREATE INDEX IF NOT EXISTS idx_tickets_priority ON tickets (priority);
+CREATE INDEX IF NOT EXISTS idx_tickets_category ON tickets (category);
+CREATE INDEX IF NOT EXISTS idx_tickets_created_date ON tickets (created_date);
+
+-- Sequence backing the human-readable ticket number RG-TKT-<year>-<00001>
+CREATE TABLE IF NOT EXISTS ticket_number_sequence (
+  year          INTEGER PRIMARY KEY,
+  last_sequence INTEGER NOT NULL DEFAULT 0
+);
+
+-- ===================== Ticket sub-entities =====================
+
+CREATE TABLE IF NOT EXISTS ticket_activities ( -- the "timeline" shown on the ticket detail page
+  id         BIGSERIAL PRIMARY KEY,
+  ticket_id  TEXT NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+  actor      TEXT NOT NULL,
+  text       TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ticket_activities_ticket ON ticket_activities (ticket_id, created_at);
+
+CREATE TABLE IF NOT EXISTS ticket_comments (
+  id         BIGSERIAL PRIMARY KEY,
+  ticket_id  TEXT NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+  author     TEXT NOT NULL,
+  text       TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ticket_comments_ticket ON ticket_comments (ticket_id, created_at);
+
+CREATE TABLE IF NOT EXISTS ticket_communications (
+  id         BIGSERIAL PRIMARY KEY,
+  ticket_id  TEXT NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+  channel    communication_channel NOT NULL,
+  message    TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ticket_communications_ticket ON ticket_communications (ticket_id, created_at);
+
+CREATE TABLE IF NOT EXISTS ticket_troubleshooting_steps (
+  id          BIGSERIAL PRIMARY KEY,
+  ticket_id   TEXT NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+  step_index  INTEGER NOT NULL,
+  step        TEXT NOT NULL,
+  result      troubleshoot_result NOT NULL DEFAULT 'Pending',
+  UNIQUE (ticket_id, step_index)
+);
+
+CREATE TABLE IF NOT EXISTS attachments (
+  id         BIGSERIAL PRIMARY KEY,
+  ticket_id  TEXT NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  type       attachment_type NOT NULL DEFAULT 'image',
+  url        TEXT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_ticket ON attachments (ticket_id);
+
+-- Assignment history — a ticket can be re-assigned; this keeps every assignment,
+-- while tickets.assigned_engineer_id always reflects the current one.
+CREATE TABLE IF NOT EXISTS ticket_assignments (
+  id           BIGSERIAL PRIMARY KEY,
+  ticket_id    TEXT NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+  engineer_id  TEXT NOT NULL REFERENCES engineers (id) ON DELETE CASCADE,
+  assigned_by  UUID NULL REFERENCES users (id) ON DELETE SET NULL,
+  assigned_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ticket_assignments_ticket ON ticket_assignments (ticket_id);
+CREATE INDEX IF NOT EXISTS idx_ticket_assignments_engineer ON ticket_assignments (engineer_id);
+
+-- ===================== Warranty (view over chargers) =====================
+-- Warranty status/days-left is derived, not stored — see warrantyService.ts.
+-- A dedicated table isn't needed, but we keep service_history and notifications
+-- as their own tables since they capture things beyond what's on the charger row.
+
+CREATE TABLE IF NOT EXISTS service_history (
+  id            BIGSERIAL PRIMARY KEY,
+  ticket_id     TEXT NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+  customer_id   TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+  charger_id    TEXT NULL REFERENCES chargers (id) ON DELETE SET NULL,
+  category      complaint_category NOT NULL,
+  engineer_id   TEXT NULL REFERENCES engineers (id) ON DELETE SET NULL,
+  diagnosis     TEXT NOT NULL DEFAULT '',
+  action_taken  TEXT NOT NULL DEFAULT '',
+  service_date  TIMESTAMPTZ NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_service_history_customer ON service_history (customer_id);
+CREATE INDEX IF NOT EXISTS idx_service_history_charger ON service_history (charger_id);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id         BIGSERIAL PRIMARY KEY,
+  ticket_id  TEXT NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+  channel    communication_channel NOT NULL,
+  message    TEXT NOT NULL,
+  sent_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ===================== updated_at triggers =====================
+
+CREATE OR REPLACE FUNCTION set_updated_at() RETURNS TRIGGER AS $$
+BEGIN
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['users', 'customers', 'engineers', 'chargers', 'tickets'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_set_updated_at ON %I;', t);
+    EXECUTE format(
+      'CREATE TRIGGER trg_set_updated_at BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION set_updated_at();', t
+    );
+  END LOOP;
+END $$;

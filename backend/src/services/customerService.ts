@@ -1,0 +1,118 @@
+import { pool } from '../config/db';
+import { ApiError } from '../utils/ApiError';
+import { warrantyInfo } from '../utils/domain';
+import type { Customer } from '../types';
+
+// One query computes every denormalized field (chargerIds, activeTickets,
+// warrantyStatus, lastServiceDate) the frontend expects on a Customer —
+// equivalent to what recomputeDerivedFields() did in the mock db.
+const CUSTOMER_SELECT = `
+  SELECT
+    c.id, c.name, c.company, c.phone, c.email, c.location,
+    COALESCE(ch.charger_ids, '{}') AS charger_ids,
+    COALESCE(ch.warranty_ends, '{}') AS warranty_ends,
+    COALESCE(t.active_tickets, 0)::int AS active_tickets,
+    t.last_service_date
+  FROM customers c
+  LEFT JOIN (
+    SELECT customer_id, array_agg(id ORDER BY id) AS charger_ids, array_agg(warranty_end) AS warranty_ends
+    FROM chargers GROUP BY customer_id
+  ) ch ON ch.customer_id = c.id
+  LEFT JOIN (
+    SELECT
+      customer_id,
+      count(*) FILTER (WHERE status NOT IN ('Resolved', 'Closed')) AS active_tickets,
+      max(created_date) FILTER (WHERE status IN ('Resolved', 'Closed')) AS last_service_date
+    FROM tickets GROUP BY customer_id
+  ) t ON t.customer_id = c.id
+`;
+
+function mapRow(row: any): Customer {
+  const warrantyEnds: string[] = row.warranty_ends ?? [];
+  let worst: Customer['warrantyStatus'] = warrantyEnds.length ? 'Active' : 'N/A';
+  for (const end of warrantyEnds) {
+    const w = warrantyInfo(end);
+    if (w.status === 'Expired') { worst = 'Expired'; break; }
+    if (w.status === 'Expiring Soon' && (worst as string) !== 'Expired') worst = 'Expiring Soon';
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    company: row.company,
+    phone: row.phone,
+    email: row.email,
+    location: row.location,
+    chargerIds: row.charger_ids ?? [],
+    activeTickets: row.active_tickets ?? 0,
+    warrantyStatus: worst,
+    lastServiceDate: row.last_service_date ? new Date(row.last_service_date).toISOString() : null,
+  };
+}
+
+export async function getCustomers(): Promise<Customer[]> {
+  const { rows } = await pool.query(`${CUSTOMER_SELECT} ORDER BY c.name`);
+  return rows.map(mapRow);
+}
+
+export async function getCustomerById(id: string): Promise<Customer> {
+  const { rows } = await pool.query(`${CUSTOMER_SELECT} WHERE c.id = $1`, [id]);
+  if (!rows[0]) throw ApiError.notFound(`Customer ${id} not found`);
+  return mapRow(rows[0]);
+}
+
+export async function searchCustomers(q: string): Promise<Customer[]> {
+  const query = q.trim();
+  if (!query) return [];
+  const { rows } = await pool.query(
+    `${CUSTOMER_SELECT}
+     WHERE c.name ILIKE $1 OR c.company ILIKE $1 OR c.phone ILIKE $1
+     ORDER BY c.name LIMIT 8`,
+    [`%${query}%`],
+  );
+  return rows.map(mapRow);
+}
+
+export interface CreateCustomerInput {
+  id?: string;
+  name: string;
+  company: string;
+  phone: string;
+  email: string;
+  location: string;
+}
+
+async function nextCustomerId(): Promise<string> {
+  const { rows } = await pool.query(
+    `SELECT id FROM customers WHERE id LIKE 'RG-CUS-%' ORDER BY id DESC LIMIT 1`,
+  );
+  const last = rows[0]?.id as string | undefined;
+  const n = last ? parseInt(last.split('-').pop()!, 10) + 1 : 1;
+  return `RG-CUS-${String(n).padStart(4, '0')}`;
+}
+
+export async function createCustomer(input: CreateCustomerInput): Promise<Customer> {
+  const id = input.id ?? (await nextCustomerId());
+  await pool.query(
+    `INSERT INTO customers (id, name, company, phone, email, location) VALUES ($1,$2,$3,$4,$5,$6)`,
+    [id, input.name, input.company, input.phone, input.email, input.location],
+  );
+  return getCustomerById(id);
+}
+
+export async function updateCustomer(id: string, patch: Partial<CreateCustomerInput>): Promise<Customer> {
+  await getCustomerById(id); // 404 if missing
+  const fields = ['name', 'company', 'phone', 'email', 'location'] as const;
+  const sets: string[] = [];
+  const values: any[] = [];
+  fields.forEach((f) => {
+    if (patch[f] !== undefined) {
+      values.push(patch[f]);
+      sets.push(`${f} = $${values.length}`);
+    }
+  });
+  if (sets.length) {
+    values.push(id);
+    await pool.query(`UPDATE customers SET ${sets.join(', ')} WHERE id = $${values.length}`, values);
+  }
+  return getCustomerById(id);
+}

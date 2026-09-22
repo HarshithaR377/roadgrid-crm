@@ -1,0 +1,87 @@
+import type {
+  Attachment,
+  CommunicationChannel,
+  ComplaintCategory,
+  EscalationLevel,
+  Priority,
+  TicketSource,
+  TicketStatus,
+  TroubleshootResult,
+} from './common';
+
+export interface TimelineEvent {
+  time: string; // ISO datetime string
+  actor: string;
+  text: string;
+}
+
+export interface TicketComment {
+  time: string; // ISO datetime string
+  author: string;
+  text: string;
+}
+
+export interface CommunicationLogEntry {
+  channel: CommunicationChannel;
+  time: string; // ISO datetime string
+  message: string;
+}
+
+export interface TroubleshootingStep {
+  step: string;
+  result: TroubleshootResult;
+}
+
+export interface EscalationInfo {
+  level: EscalationLevel;
+  reason: string;
+  comments: string;
+  raisedAt: string; // ISO datetime string
+}
+
+export interface Ticket {
+  id: string; // e.g. RG-TKT-2026-00125
+  customerId: string;
+  chargerId: string | null;
+  category: ComplaintCategory;
+  subCategory: string;
+  description: string;
+  priority: Priority;
+  source: TicketSource;
+  status: TicketStatus;
+  assignedEngineerId: string | null;
+  createdDate: string; // ISO datetime string
+  slaHours: number;
+  attachments: Attachment[];
+  troubleshooting: TroubleshootingStep[];
+  comments: TicketComment[];
+  communications: CommunicationLogEntry[];
+  escalation: EscalationInfo | null;
+  diagnosis: string;
+  rootCause: string;
+  actionTaken: string;
+  timeline: TimelineEvent[];
+}
+
+/** Payload for creating a ticket via the Raise Complaint workflow */
+export interface CreateTicketInput {
+  customerId: string;
+  chargerId: string | null;
+  category: ComplaintCategory;
+  subCategory?: string;
+  description: string;
+  priority: Priority;
+  source: TicketSource;
+  attachments?: Attachment[];
+}
+
+/** Partial update payload for generic ticket field patches */
+export type UpdateTicketInput = Partial<
+  Pick<Ticket, 'status' | 'priority' | 'diagnosis' | 'rootCause' | 'actionTaken'>
+>;
+
+export interface SlaState {
+  label: 'On Track' | 'Due Soon' | 'Breached' | 'Met';
+  tone: 'good' | 'warn' | 'bad';
+  dueAt?: string; // ISO datetime string
+}

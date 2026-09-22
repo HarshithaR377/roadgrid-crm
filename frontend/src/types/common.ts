@@ -1,0 +1,111 @@
+// ===================== Shared domain enums / unions =====================
+
+export type Priority = 'Low' | 'Medium' | 'High' | 'Critical';
+
+export const PRIORITIES: Priority[] = ['Low', 'Medium', 'High', 'Critical'];
+
+export type TicketStatus =
+  | 'New'
+  | 'Assigned'
+  | 'In Progress'
+  | 'Waiting for Customer'
+  | 'Escalated'
+  | 'Resolved'
+  | 'Closed';
+
+export const TICKET_STATUSES: TicketStatus[] = [
+  'New',
+  'Assigned',
+  'In Progress',
+  'Waiting for Customer',
+  'Escalated',
+  'Resolved',
+  'Closed',
+];
+
+export type ComplaintCategory =
+  | 'Charger Not Working'
+  | 'Charging Failure'
+  | 'App Not Working'
+  | 'RFID Issue'
+  | 'Display Issue'
+  | 'Payment Issue'
+  | 'Connectivity Issue'
+  | 'Installation Issue'
+  | 'Physical Damage'
+  | 'Overheating'
+  | 'Other';
+
+export const COMPLAINT_CATEGORIES: ComplaintCategory[] = [
+  'Charger Not Working',
+  'Charging Failure',
+  'App Not Working',
+  'RFID Issue',
+  'Display Issue',
+  'Payment Issue',
+  'Connectivity Issue',
+  'Installation Issue',
+  'Physical Damage',
+  'Overheating',
+  'Other',
+];
+
+export type TicketSource =
+  | 'Phone Call'
+  | 'WhatsApp'
+  | 'Email'
+  | 'Website'
+  | 'Mobile App'
+  | 'Engineer'
+  | 'Customer Portal';
+
+export const TICKET_SOURCES: TicketSource[] = [
+  'Phone Call',
+  'WhatsApp',
+  'Email',
+  'Website',
+  'Mobile App',
+  'Engineer',
+  'Customer Portal',
+];
+
+export type ChargerType = 'AC' | 'DC';
+
+export type ChargerStatus = 'Online' | 'Offline' | 'Fault' | 'Under Maintenance';
+
+export const CHARGER_STATUSES: ChargerStatus[] = ['Online', 'Offline', 'Fault', 'Under Maintenance'];
+
+export type WarrantyStatus = 'Active' | 'Expiring Soon' | 'Expired';
+
+export type EngineerAvailability = 'Available' | 'Busy';
+
+export type EngineerSpecialization = 'AC Chargers' | 'DC Chargers';
+
+export type EscalationLevel =
+  | 'Level 1 – Support Engineer'
+  | 'Level 2 – Senior Engineer'
+  | 'Level 3 – Technical Team'
+  | 'Level 4 – Management';
+
+export const ESCALATION_LEVELS: EscalationLevel[] = [
+  'Level 1 – Support Engineer',
+  'Level 2 – Senior Engineer',
+  'Level 3 – Technical Team',
+  'Level 4 – Management',
+];
+
+export type CommunicationChannel = 'SMS' | 'Email' | 'WhatsApp';
+
+export type TroubleshootResult = 'Passed' | 'Failed' | 'Not Applicable' | 'Pending';
+
+export type BadgeTone = 'blue' | 'purple' | 'amber' | 'grey' | 'red' | 'green' | 'darkgrey';
+
+export type AttachmentType = 'photo' | 'video' | 'doc' | 'image';
+
+export interface Attachment {
+  name: string;
+  type: AttachmentType;
+}
+
+export const IndianLocations = ['Bengaluru', 'Hyderabad', 'Chennai', 'Mumbai', 'Delhi', 'Pune'] as const;
+export type IndianLocation = (typeof IndianLocations)[number];
