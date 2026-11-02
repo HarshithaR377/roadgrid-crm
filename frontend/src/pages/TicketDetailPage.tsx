@@ -305,6 +305,7 @@ export function TicketDetailPage() {
         <div style={{ fontSize: 13.5 }}>{ticket.description}</div>
         {ticket.attachments.length > 0 && (
           <div className="attachment-list">
+            <div className="attachment-section-title">Attachments</div>
             {ticket.attachments.map((a, i) => (
               <div key={a.id ?? i} className="attachment-item">
                 <Icon name={a.type === 'photo' || a.type === 'image' ? 'image' : a.type === 'video' ? 'video' : 'file'} size={14} />
@@ -317,7 +318,7 @@ export function TicketDetailPage() {
                       ? [a.sizeBytes != null ? fmtBytes(a.sizeBytes) : null, a.uploadedBy, a.createdAt ? fmtDateTime(a.createdAt) : null]
                           .filter(Boolean)
                           .join(' · ')
-                      : 'No file stored'}
+                          : 'Not uploaded — no file stored'}
                   </div>
                 </div>
                 {a.downloadable && a.id && (

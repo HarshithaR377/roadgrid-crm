@@ -329,6 +329,7 @@ table.data-table tbody tr:last-child td{ border-bottom:none; }
 
 /* Ticket attachments */
 .attachment-list{ margin-top:12px; display:flex; flex-direction:column; gap:6px; }
+.attachment-section-title{ font-size:13px; font-weight:700; margin-bottom:2px; color:var(--ink); }
 .attachment-item{ display:flex; align-items:center; gap:10px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); }
 .attachment-meta{ flex:1; min-width:0; }
 .attachment-name{ font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

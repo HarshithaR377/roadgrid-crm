@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { Charger } from '@/types/charger';
 import type { Customer } from '@/types/customer';
 import type { Attachment, AttachmentType, ComplaintCategory, Priority, TicketSource } from '@/types/common';
@@ -9,13 +9,17 @@ import { Avatar } from '@/components/common/Avatar';
 import { Icon } from '@/components/common/Icon';
 import { useCrmData } from '@/context/CrmDataContext';
 import { useToast } from '@/context/ToastContext';
-import { createTicket } from '@/services/ticketService';
+import { createTicket, uploadAttachment } from '@/services/ticketService';
 import { warrantyInfo } from '@/utils/warranty';
 import { priorityTone, statusTone } from '@/utils/ticketHelpers';
 import { SLA_HOURS } from '@/data/constants';
 import type { Ticket } from '@/types/ticket';
 
 type Step = 'search' | 'form' | 'confirm';
+
+interface PendingAttachment extends Attachment {
+  file: File;
+}
 
 interface RaiseTicketModalProps {
   initialChargerId?: string | null;
@@ -38,7 +42,9 @@ export function RaiseTicketModal({ initialChargerId, onClose, onCreated }: Raise
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<Priority>('Medium');
   const [source, setSource] = useState<TicketSource>('Phone Call');
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const [attachmentKind, setAttachmentKind] = useState<AttachmentType>('photo');
   const [createdTicket, setCreatedTicket] = useState<Ticket | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<{ charger?: string; category?: string; description?: string }>({});
@@ -76,32 +82,37 @@ export function RaiseTicketModal({ initialChargerId, onClose, onCreated }: Raise
   }
 
   function handleAddAttachment(kind: AttachmentType) {
-    const names: Record<string, string> = {
-      photo: `charger_photo_${attachments.length + 1}.jpg`,
-      video: `issue_clip_${attachments.length + 1}.mp4`,
-      doc: `service_note_${attachments.length + 1}.pdf`,
-    };
-    setAttachments((a) => [...a, { name: names[kind], type: kind }]);
+    setAttachmentKind(kind);
+    window.setTimeout(() => attachmentInputRef.current?.click(), 0);
+  }
+
+  function handleAttachmentSelected(file: File | undefined) {
+    if (!file) return;
+    setAttachments((items) => [...items, { name: file.name, type: attachmentKind, file }]);
   }
 
   async function handleSubmit() {
     if (!validate() || !customer || !category) return;
     setSubmitting(true);
     try {
-      const ticket = await createTicket({
+      let ticket = await createTicket({
         customerId: customer.id,
         chargerId: chargerId || null,
         category,
         description,
         priority,
         source,
-        attachments,
       });
+
+      for (const attachment of attachments) {
+        ticket = await uploadAttachment(ticket.id, attachment.file);
+      }
+
       await refreshAll();
       setCreatedTicket(ticket);
       setStep('confirm');
     } catch {
-      pushToast('Could not create ticket. Please try again.', 'error');
+      pushToast('Ticket could be created, but an attachment failed to upload. Please retry from the ticket details.', 'error');
     } finally {
       setSubmitting(false);
     }
@@ -315,6 +326,16 @@ export function RaiseTicketModal({ initialChargerId, onClose, onCreated }: Raise
 
           <div className="field" style={{ marginTop: 14 }}>
             <label>Attachments</label>
+            <input
+              ref={attachmentInputRef}
+              type="file"
+              accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.xlsx,.docx"
+              style={{ display: 'none' }}
+              onChange={(event) => {
+                handleAttachmentSelected(event.target.files?.[0]);
+                event.target.value = '';
+              }}
+            />
             <div className="chip-row">
               <div className="chip" onClick={() => handleAddAttachment('photo')}>
                 <Icon name="image" size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
