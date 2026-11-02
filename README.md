@@ -1,14 +1,50 @@
 # RoadGrid CRM
 
-```
-roadgrid-crm/
-├── frontend/   React + TypeScript (unchanged UI — same pages/components/routes)
-└── backend/    Node.js + Express + TypeScript + PostgreSQL API (new)
+The project has a React frontend and a Node.js/Express API backed by PostgreSQL.
+Run the following commands from the project root in PowerShell.
+
+## First-time setup
+
+1. Install and start PostgreSQL. In `psql`, create a local database and user:
+
+   ```sql
+   CREATE USER roadgrid_user WITH PASSWORD 'roadgrid_pass';
+   CREATE DATABASE roadgrid_crm OWNER roadgrid_user;
+   ```
+
+2. Install the project dependencies and create local environment files:
+
+   ```powershell
+   npm install
+   Copy-Item backend\.env.example backend\.env
+   Copy-Item frontend\.env.example frontend\.env
+   ```
+
+3. Edit `backend\.env` and set `DATABASE_URL` to
+   `postgresql://roadgrid_user:roadgrid_pass@localhost:5432/roadgrid_crm`.
+   Change `JWT_SECRET` to a long random value.
+
+4. Create the tables and demo accounts:
+
+   ```powershell
+   npm run migrate
+   npm run seed
+   ```
+
+## Run the application
+
+From the project root, start both the API and frontend:
+
+```powershell
+npm run dev
 ```
 
-Start with `backend/README.md` — it covers installing PostgreSQL, running the
-migration, seeding demo data (including one login per role), and starting the
-API. Then `frontend/.env.example` → `.env` and `npm run dev` for the UI.
+Open `http://localhost:5173` in your browser. The API listens on
+`http://localhost:4000`.
+
+The services can also be started separately with `npm run dev:backend` and
+`npm run dev:frontend`. See [backend/README.md](./backend/README.md) for more
+database and API details.
 
 Demo logins after seeding:
 
