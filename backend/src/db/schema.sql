@@ -115,8 +115,11 @@ CREATE TABLE IF NOT EXISTS engineers (
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-ALTER TABLE users
-  ADD CONSTRAINT fk_users_engineer FOREIGN KEY (engineer_id) REFERENCES engineers (id) ON DELETE SET NULL;
+-- Guarded so re-running `npm run migrate` on an existing database doesn't fail with "constraint already exists".
+DO $$ BEGIN
+  ALTER TABLE users
+    ADD CONSTRAINT fk_users_engineer FOREIGN KEY (engineer_id) REFERENCES engineers (id) ON DELETE SET NULL;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- ===================== Chargers =====================
 
@@ -232,6 +235,15 @@ CREATE TABLE IF NOT EXISTS attachments (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_ticket ON attachments (ticket_id);
+
+-- Real file uploads. Older rows (seed data / name-only attachments) keep stored_name NULL and have no file to download.
+-- stored_name is the random server-side file name in the storage backend; the user's original name stays in `name`.
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS stored_name TEXT NULL;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS mime_type   TEXT NULL;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS size_bytes  INTEGER NULL;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS uploaded_by UUID NULL REFERENCES users (id) ON DELETE SET NULL;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS created_at  TIMESTAMPTZ NOT NULL DEFAULT now();
+CREATE UNIQUE INDEX IF NOT EXISTS idx_attachments_stored_name ON attachments (stored_name) WHERE stored_name IS NOT NULL;
 
 -- Assignment history — a ticket can be re-assigned; this keeps every assignment,
 -- while tickets.assigned_engineer_id always reflects the current one.

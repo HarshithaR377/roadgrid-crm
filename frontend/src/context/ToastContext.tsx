@@ -29,7 +29,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       <div className="toast-wrap">
         {toasts.map((t) => (
-          <div className="toast" key={t.id}>
+          <div className={'toast' + (t.tone === 'error' ? ' toast-error' : '')} key={t.id}>
             <Icon name={t.tone === 'ok' ? 'checkCircle' : 'alert'} size={16} />
             <span>{t.message}</span>
           </div>

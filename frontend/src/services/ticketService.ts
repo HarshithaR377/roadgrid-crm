@@ -8,7 +8,7 @@ import type {
   TroubleshootResult,
   UpdateTicketInput,
 } from '@/types';
-import { get, post, put } from './apiClient';
+import { downloadFile, get, post, put, uploadForm } from './apiClient';
 
 export interface TicketFilters {
   query?: string;
@@ -69,8 +69,15 @@ export async function addComment(ticketId: string, text: string, author = 'CS Ag
   return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/comments`, { text, author });
 }
 
-export async function uploadAttachment(ticketId: string): Promise<Ticket> {
-  return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/attachments`, {});
+/** Uploads one file to the ticket. `onProgress` receives 0–100 while the file is being sent. */
+export async function uploadAttachment(ticketId: string, file: File, onProgress?: (percent: number) => void): Promise<Ticket> {
+  const form = new FormData();
+  form.append('file', file);
+  return uploadForm<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/attachments`, form, onProgress);
+}
+
+export async function downloadAttachment(attachmentId: string, fileName: string): Promise<void> {
+  return downloadFile(`/attachments/${encodeURIComponent(attachmentId)}/download`, fileName);
 }
 
 export async function updateTroubleshootingStep(

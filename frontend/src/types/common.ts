@@ -105,6 +105,14 @@ export type AttachmentType = 'photo' | 'video' | 'doc' | 'image';
 export interface Attachment {
   name: string;
   type: AttachmentType;
+  // Present on attachments returned by the API; absent on Raise-Ticket payloads.
+  id?: string;
+  mimeType?: string | null;
+  sizeBytes?: number | null;
+  uploadedBy?: string | null; // uploader's display name
+  createdAt?: string; // ISO datetime string
+  /** True when a real file is stored and can be downloaded via downloadAttachment(). */
+  downloadable?: boolean;
 }
 
 export const IndianLocations = ['Bengaluru', 'Hyderabad', 'Chennai', 'Mumbai', 'Delhi', 'Pune'] as const;

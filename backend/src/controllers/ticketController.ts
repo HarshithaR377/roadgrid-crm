@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { asyncHandler } from '../middleware/errorHandler';
 import { ApiError } from '../utils/ApiError';
 import * as ticketService from '../services/ticketService';
+import { parseSingleUpload } from '../middleware/upload';
 
 const CATEGORY = z.enum([
   'Charger Not Working', 'Charging Failure', 'App Not Working', 'RFID Issue', 'Display Issue',
@@ -31,7 +32,7 @@ const updateSchema = z.object({
 });
 
 /** Engineers may only see/act on tickets assigned to them; every other role sees everything. */
-async function assertAccessible(req: Request, ticketId: string) {
+export async function assertAccessible(req: Request, ticketId: string) {
   if (req.user?.role !== 'ENGINEER') return;
   const ticket = await ticketService.getTicketById(ticketId);
   if (ticket.assignedEngineerId !== req.user.engineerId) {
@@ -88,11 +89,11 @@ export const comment = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const attachment = asyncHandler(async (req: Request, res: Response) => {
+  // Checked before the multipart body is read, so nobody can push a file onto a ticket they can't access.
   await assertAccessible(req, req.params.id);
-  const schema = z.object({ name: z.string().optional(), type: z.enum(['photo', 'video', 'doc', 'image']).optional() });
-  const parsed = schema.safeParse(req.body ?? {});
-  if (!parsed.success) throw ApiError.badRequest('Invalid attachment payload', parsed.error.flatten());
-  res.json(await ticketService.uploadAttachment(req.params.id, parsed.data.name, parsed.data.type));
+  const upload = await parseSingleUpload(req, res);
+  const uploader = { id: req.user!.id, name: req.user!.name };
+  res.json(await ticketService.uploadAttachment(req.params.id, upload, uploader));
 });
 
 export const troubleshootingStep = asyncHandler(async (req: Request, res: Response) => {

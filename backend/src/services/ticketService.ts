@@ -1,6 +1,8 @@
 import { pool, withTransaction } from '../config/db';
 import { ApiError } from '../utils/ApiError';
 import { SLA_HOURS, TROUBLESHOOTING_STEPS, nextTicketNumber } from '../utils/domain';
+import { fileStorage } from '../storage/fileStorage';
+import type { ValidatedUpload } from '../middleware/upload';
 import type {
   Ticket, CreateTicketInput, UpdateTicketInput, TicketStatus, Priority,
   CommunicationChannel, EscalationLevel, TroubleshootResult,
@@ -19,7 +21,13 @@ export interface TicketFilters {
 async function assembleTicket(id: string): Promise<Ticket> {
   const [ticketRes, attRes, tsRes, commentRes, commRes, timelineRes] = await Promise.all([
     pool.query(`SELECT * FROM tickets WHERE id = $1`, [id]),
-    pool.query(`SELECT name, type FROM attachments WHERE ticket_id = $1 ORDER BY id`, [id]),
+    pool.query(
+      `SELECT a.id::text AS id, a.name, a.type, a.mime_type, a.size_bytes, a.created_at,
+              a.stored_name IS NOT NULL AS downloadable, u.name AS uploaded_by_name
+       FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by
+       WHERE a.ticket_id = $1 ORDER BY a.id`,
+      [id],
+    ),
     pool.query(`SELECT step, result FROM ticket_troubleshooting_steps WHERE ticket_id = $1 ORDER BY step_index`, [id]),
     pool.query(`SELECT author, text, created_at FROM ticket_comments WHERE ticket_id = $1 ORDER BY created_at`, [id]),
     pool.query(`SELECT channel, message, created_at FROM ticket_communications WHERE ticket_id = $1 ORDER BY created_at`, [id]),
@@ -42,7 +50,16 @@ async function assembleTicket(id: string): Promise<Ticket> {
     assignedEngineerId: row.assigned_engineer_id,
     createdDate: new Date(row.created_date).toISOString(),
     slaHours: row.sla_hours,
-    attachments: attRes.rows,
+    attachments: attRes.rows.map((a) => ({
+      id: a.id,
+      name: a.name,
+      type: a.type,
+      mimeType: a.mime_type,
+      sizeBytes: a.size_bytes,
+      uploadedBy: a.uploaded_by_name,
+      createdAt: new Date(a.created_at).toISOString(),
+      downloadable: a.downloadable,
+    })),
     troubleshooting: tsRes.rows,
     comments: commentRes.rows.map((c) => ({ time: new Date(c.created_at).toISOString(), author: c.author, text: c.text })),
     communications: commRes.rows.map((c) => ({ channel: c.channel, time: new Date(c.created_at).toISOString(), message: c.message })),
@@ -202,16 +219,59 @@ export async function addComment(ticketId: string, text: string, author = 'CS Ag
   return assembleTicket(ticketId);
 }
 
-export async function uploadAttachment(ticketId: string, name?: string, type: string = 'image'): Promise<Ticket> {
-  await withTransaction(async (client) => {
-    const t = await client.query(`SELECT id FROM tickets WHERE id = $1`, [ticketId]);
-    if (!t.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
-    const countRes = await client.query(`SELECT count(*)::int AS n FROM attachments WHERE ticket_id = $1`, [ticketId]);
-    const n = countRes.rows[0].n + 1;
-    await client.query(`INSERT INTO attachments (ticket_id, name, type) VALUES ($1,$2,$3)`, [ticketId, name ?? `attachment_${n}.jpg`, type]);
-    await pushTimeline(client, ticketId, 'New attachment uploaded.');
-  });
+/**
+ * Stores an uploaded file and records it on the ticket. The file is written to storage first;
+ * if the database insert fails, the stored file is removed again so nothing is orphaned.
+ */
+export async function uploadAttachment(
+  ticketId: string,
+  upload: ValidatedUpload,
+  uploader: { id: string; name: string },
+): Promise<Ticket> {
+  const exists = await pool.query(`SELECT id FROM tickets WHERE id = $1`, [ticketId]);
+  if (!exists.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
+
+  const storedName = await fileStorage.save(upload.buffer, upload.extension);
+  try {
+    await withTransaction(async (client) => {
+      await client.query(
+        `INSERT INTO attachments (ticket_id, name, type, stored_name, mime_type, size_bytes, uploaded_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [ticketId, upload.originalName, upload.attachmentType, storedName, upload.mimeType, upload.sizeBytes, uploader.id],
+      );
+      await pushTimeline(client, ticketId, `Attachment uploaded: ${upload.originalName}.`, uploader.name);
+    });
+  } catch (err) {
+    await fileStorage.delete(storedName).catch(() => undefined);
+    throw err;
+  }
   return assembleTicket(ticketId);
+}
+
+export interface StoredAttachment {
+  id: string;
+  ticketId: string;
+  name: string;
+  storedName: string | null;
+  mimeType: string | null;
+  sizeBytes: number | null;
+}
+
+export async function getAttachmentById(id: string): Promise<StoredAttachment> {
+  const { rows } = await pool.query(
+    `SELECT id::text AS id, ticket_id, name, stored_name, mime_type, size_bytes FROM attachments WHERE id = $1`,
+    [id],
+  );
+  const row = rows[0];
+  if (!row) throw ApiError.notFound(`Attachment ${id} not found`);
+  return {
+    id: row.id,
+    ticketId: row.ticket_id,
+    name: row.name,
+    storedName: row.stored_name,
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
+  };
 }
 
 export async function updateTroubleshootingStep(ticketId: string, stepIndex: number, result: TroubleshootResult): Promise<Ticket> {

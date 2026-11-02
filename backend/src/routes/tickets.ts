@@ -14,6 +14,7 @@ router.post('/', requireRole('ADMIN', 'SUPPORT_AGENT'), ticketController.create)
 router.put('/:id', requireRole('ADMIN', 'SUPPORT_AGENT', 'ENGINEER', 'MANAGER'), ticketController.update);
 router.post('/:id/assign', requireRole('ADMIN', 'SUPPORT_AGENT', 'MANAGER'), ticketController.assign);
 router.post('/:id/comments', requireRole('ADMIN', 'SUPPORT_AGENT', 'ENGINEER', 'MANAGER'), ticketController.comment);
+// multipart/form-data with a single `file` field — see middleware/upload.ts for size/type rules.
 router.post('/:id/attachments', requireRole('ADMIN', 'SUPPORT_AGENT', 'ENGINEER'), ticketController.attachment);
 router.post('/:id/troubleshooting', requireRole('ADMIN', 'ENGINEER'), ticketController.troubleshootingStep);
 router.post('/:id/service-note', requireRole('ADMIN', 'ENGINEER'), ticketController.serviceNote);

@@ -124,6 +124,14 @@ export interface EscalationInfo {
 export interface Attachment {
   name: string;
   type: AttachmentType;
+  // The fields below are only present on attachments returned by the API (not on create payloads).
+  id?: string;
+  mimeType?: string | null;
+  sizeBytes?: number | null;
+  uploadedBy?: string | null; // uploader's display name
+  createdAt?: string;
+  /** True when a real file is stored for this attachment and can be fetched from /attachments/:id/download. */
+  downloadable?: boolean;
 }
 
 export interface Ticket {

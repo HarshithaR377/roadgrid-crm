@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useCrmData } from '@/context/CrmDataContext';
 import { useToast } from '@/context/ToastContext';
+import { useAuth } from '@/context/AuthContext';
 import { Icon, type IconName } from '@/components/common/Icon';
 import { Badge } from '@/components/common/Badge';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -27,12 +28,38 @@ import {
   resolveTicket,
   saveServiceNote,
   sendCommunication,
+  downloadAttachment,
   updateTroubleshootingStep,
   uploadAttachment,
 } from '@/services/ticketService';
 
 type TabKey = 'history' | 'troubleshooting' | 'communication';
 type ModalKey = 'assign' | 'priority' | 'status' | 'comment' | 'attach' | 'escalate' | 'resolve' | 'close' | null;
+
+// Mirrors the backend allowlist in backend/src/middleware/upload.ts — checked here only for fast feedback.
+const UPLOAD_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.xlsx,.docx';
+const UPLOAD_EXTENSIONS = UPLOAD_ACCEPT.split(',').map((e) => e.slice(1));
+const UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+const UPLOAD_ROLES = ['ADMIN', 'SUPPORT_AGENT', 'ENGINEER'];
+
+function fmtBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Returns an error message if the file can't be uploaded, otherwise null. */
+function validateUploadFile(file: File): string | null {
+  const ext = file.name.includes('.') ? file.name.split('.').pop()!.toLowerCase() : '';
+  if (!UPLOAD_EXTENSIONS.includes(ext)) return 'File type not allowed. Allowed: JPG, PNG, WEBP, PDF, TXT, CSV, XLSX, DOCX.';
+  if (file.size > UPLOAD_MAX_BYTES) return 'File is too large. Maximum size is 10 MB.';
+  if (file.size === 0) return 'The selected file is empty.';
+  return null;
+}
+
+function errorText(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
 
 interface ActionDef {
   key: Exclude<ModalKey, null>;
@@ -46,6 +73,8 @@ export function TicketDetailPage() {
   const navigate = useNavigate();
   const { getCustomerById, getChargerById, getEngineerById, engineers, refreshAll } = useCrmData();
   const { pushToast } = useToast();
+  const { user } = useAuth();
+  const canUpload = !!user && UPLOAD_ROLES.includes(user.role);
 
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [tab, setTab] = useState<TabKey>('history');
@@ -58,6 +87,11 @@ export function TicketDetailPage() {
   const [escLevel, setEscLevel] = useState<EscalationLevel>(ESCALATION_LEVELS[0]);
   const [escReason, setEscReason] = useState('');
   const [escComments, setEscComments] = useState('');
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadPct, setUploadPct] = useState<number | null>(null); // null = not uploading
+  const [dragOver, setDragOver] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { getTicketById } = useCrmData();
 
@@ -122,12 +156,47 @@ export function TicketDetailPage() {
     pushToast(`Comment added to ${ticket.id}`);
   }
 
-  async function doUploadAttachment() {
-    if (!ticket) return;
-    const updated = await uploadAttachment(ticket.id);
-    await afterMutation(updated);
+  function pickUploadFile(file: File | undefined) {
+    if (!file) return;
+    const problem = validateUploadFile(file);
+    if (problem) {
+      pushToast(problem, 'error');
+      return;
+    }
+    setUploadFile(file);
+  }
+
+  function closeUploadModal() {
+    if (uploadPct !== null) return; // don't abandon an upload in progress
     setModal(null);
-    pushToast('Attachment uploaded');
+    setUploadFile(null);
+  }
+
+  async function doUploadAttachment() {
+    if (!ticket || !uploadFile || uploadPct !== null) return;
+    setUploadPct(0);
+    try {
+      const updated = await uploadAttachment(ticket.id, uploadFile, setUploadPct);
+      await afterMutation(updated);
+      setModal(null);
+      setUploadFile(null);
+      pushToast(`Uploaded ${uploadFile.name}`);
+    } catch (err) {
+      pushToast(errorText(err, 'Upload failed'), 'error');
+    } finally {
+      setUploadPct(null);
+    }
+  }
+
+  async function doDownloadAttachment(id: string, name: string) {
+    setDownloadingId(id);
+    try {
+      await downloadAttachment(id, name);
+    } catch (err) {
+      pushToast(errorText(err, 'Download failed'), 'error');
+    } finally {
+      setDownloadingId(null);
+    }
   }
 
   async function doEscalate() {
@@ -181,7 +250,7 @@ export function TicketDetailPage() {
     { key: 'priority', label: 'Change Priority', icon: 'flag' },
     { key: 'status', label: 'Change Status', icon: 'checkCircle' },
     { key: 'comment', label: 'Add Follow-up Remark', icon: 'edit' },
-    { key: 'attach', label: 'Upload Attachment', icon: 'paperclip' },
+    { key: 'attach', label: 'Upload Attachment', icon: 'paperclip', disabled: !canUpload },
     { key: 'escalate', label: 'Escalate', icon: 'alert', disabled: ticket.status === 'Closed' },
     { key: 'resolve', label: 'Mark Resolved', icon: 'checkCircle', disabled: ['Resolved', 'Closed'].includes(ticket.status) },
     { key: 'close', label: 'Close Ticket', icon: 'close', disabled: ticket.status !== 'Resolved' },
@@ -235,12 +304,29 @@ export function TicketDetailPage() {
         <div className="divider" />
         <div style={{ fontSize: 13.5 }}>{ticket.description}</div>
         {ticket.attachments.length > 0 && (
-          <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div className="attachment-list">
             {ticket.attachments.map((a, i) => (
-              <span key={i} className="badge badge-grey">
-                <Icon name={a.type === 'photo' || a.type === 'image' ? 'image' : a.type === 'video' ? 'video' : 'file'} size={12} />
-                {a.name}
-              </span>
+              <div key={a.id ?? i} className="attachment-item">
+                <Icon name={a.type === 'photo' || a.type === 'image' ? 'image' : a.type === 'video' ? 'video' : 'file'} size={14} />
+                <div className="attachment-meta">
+                  <div className="attachment-name" title={a.name}>
+                    {a.name}
+                  </div>
+                  <div className="cell-sub">
+                    {a.downloadable
+                      ? [a.sizeBytes != null ? fmtBytes(a.sizeBytes) : null, a.uploadedBy, a.createdAt ? fmtDateTime(a.createdAt) : null]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : 'No file stored'}
+                  </div>
+                </div>
+                {a.downloadable && a.id && (
+                  <button className="btn btn-ghost btn-sm" disabled={downloadingId === a.id} onClick={() => doDownloadAttachment(a.id!, a.name)}>
+                    <Icon name="download" size={13} />
+                    {downloadingId === a.id ? 'Downloading…' : 'Download'}
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         )}
@@ -363,11 +449,60 @@ export function TicketDetailPage() {
       )}
 
       {modal === 'attach' && (
-        <ActionModal title="Upload Attachment" onClose={() => setModal(null)} onConfirm={doUploadAttachment} confirmLabel="Upload">
-          <div className="empty-state" style={{ padding: 30, border: '1.5px dashed var(--line)', borderRadius: 10 }}>
+        <ActionModal
+          title="Upload Attachment"
+          onClose={closeUploadModal}
+          onConfirm={doUploadAttachment}
+          disabled={!uploadFile || uploadPct !== null}
+          confirmLabel={uploadPct !== null ? `Uploading… ${uploadPct}%` : 'Upload'}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={UPLOAD_ACCEPT}
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              pickUploadFile(e.target.files?.[0]);
+              e.target.value = ''; // allow re-picking the same file
+            }}
+          />
+          <div
+            className={'upload-drop' + (dragOver ? ' drag-over' : '')}
+            role="button"
+            tabIndex={0}
+            onClick={() => uploadPct === null && fileInputRef.current?.click()}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && uploadPct === null) fileInputRef.current?.click();
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              if (uploadPct === null) pickUploadFile(e.dataTransfer.files?.[0]);
+            }}
+          >
             <Icon name="paperclip" size={22} />
-            <div style={{ marginTop: 8 }}>Drop file here or click Upload to simulate an attachment.</div>
+            {uploadFile ? (
+              <div style={{ marginTop: 8 }}>
+                <div style={{ fontWeight: 600, wordBreak: 'break-all' }}>{uploadFile.name}</div>
+                <div className="cell-sub">{fmtBytes(uploadFile.size)} · click to choose a different file</div>
+              </div>
+            ) : (
+              <div style={{ marginTop: 8 }}>Drop a file here or click to choose one.</div>
+            )}
+            <div className="cell-sub" style={{ marginTop: 6 }}>
+              JPG, PNG, WEBP, PDF, TXT, CSV, XLSX, DOCX · max 10 MB
+            </div>
           </div>
+          {uploadPct !== null && (
+            <div className="upload-progress" role="progressbar" aria-valuenow={uploadPct} aria-valuemin={0} aria-valuemax={100}>
+              <div style={{ width: `${uploadPct}%` }} />
+            </div>
+          )}
         </ActionModal>
       )}
 
