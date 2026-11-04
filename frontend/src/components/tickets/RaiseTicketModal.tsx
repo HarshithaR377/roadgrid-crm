@@ -14,6 +14,8 @@ import { warrantyInfo } from '@/utils/warranty';
 import { priorityTone, statusTone } from '@/utils/ticketHelpers';
 import { SLA_HOURS } from '@/data/constants';
 import type { Ticket } from '@/types/ticket';
+import { UPLOAD_ACCEPT, validateUploadFile } from '@/utils/attachments';
+import { errorMessage } from '@/utils/permissions';
 
 type Step = 'search' | 'form' | 'confirm';
 
@@ -88,14 +90,22 @@ export function RaiseTicketModal({ initialChargerId, onClose, onCreated }: Raise
 
   function handleAttachmentSelected(file: File | undefined) {
     if (!file) return;
+    // Same type/size rules as the backend, so a bad file is caught before the ticket is created.
+    const problem = validateUploadFile(file);
+    if (problem) {
+      pushToast(problem, 'error');
+      return;
+    }
     setAttachments((items) => [...items, { name: file.name, type: attachmentKind, file }]);
   }
 
   async function handleSubmit() {
     if (!validate() || !customer || !category) return;
     setSubmitting(true);
+
+    let ticket: Ticket;
     try {
-      let ticket = await createTicket({
+      ticket = await createTicket({
         customerId: customer.id,
         chargerId: chargerId || null,
         category,
@@ -103,19 +113,30 @@ export function RaiseTicketModal({ initialChargerId, onClose, onCreated }: Raise
         priority,
         source,
       });
-
-      for (const attachment of attachments) {
-        ticket = await uploadAttachment(ticket.id, attachment.file);
-      }
-
-      await refreshAll();
-      setCreatedTicket(ticket);
-      setStep('confirm');
-    } catch {
-      pushToast('Ticket could be created, but an attachment failed to upload. Please retry from the ticket details.', 'error');
-    } finally {
+    } catch (err) {
+      pushToast(errorMessage(err, 'Could not create ticket. Please try again.'), 'error');
       setSubmitting(false);
+      return;
     }
+
+    // The ticket exists from here on, so always move to the confirmation step — retrying the
+    // form would otherwise create a duplicate ticket. Failed files can be re-uploaded on the ticket.
+    const failed: string[] = [];
+    for (const attachment of attachments) {
+      try {
+        ticket = await uploadAttachment(ticket.id, attachment.file);
+      } catch (err) {
+        failed.push(`${attachment.name} (${errorMessage(err, 'upload failed')})`);
+      }
+    }
+    if (failed.length) {
+      pushToast(`Ticket ${ticket.id} created, but ${failed.length} attachment(s) failed: ${failed.join(', ')}. Upload them from the ticket page.`, 'error');
+    }
+
+    await refreshAll().catch(() => undefined);
+    setCreatedTicket(ticket);
+    setStep('confirm');
+    setSubmitting(false);
   }
 
   return (
@@ -329,7 +350,7 @@ export function RaiseTicketModal({ initialChargerId, onClose, onCreated }: Raise
             <input
               ref={attachmentInputRef}
               type="file"
-              accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.xlsx,.docx"
+              accept={UPLOAD_ACCEPT}
               style={{ display: 'none' }}
               onChange={(event) => {
                 handleAttachmentSelected(event.target.files?.[0]);
@@ -340,10 +361,6 @@ export function RaiseTicketModal({ initialChargerId, onClose, onCreated }: Raise
               <div className="chip" onClick={() => handleAddAttachment('photo')}>
                 <Icon name="image" size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
                 Add Photo
-              </div>
-              <div className="chip" onClick={() => handleAddAttachment('video')}>
-                <Icon name="video" size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
-                Add Video
               </div>
               <div className="chip" onClick={() => handleAddAttachment('doc')}>
                 <Icon name="file" size={12} style={{ marginRight: 4, verticalAlign: -2 }} />

@@ -29,7 +29,14 @@ const updateSchema = z.object({
   diagnosis: z.string().optional(),
   rootCause: z.string().optional(),
   actionTaken: z.string().optional(),
+  // Ticket details editable from the "Edit Details" action.
+  description: z.string().trim().min(1).max(5000).optional(),
+  category: CATEGORY.optional(),
+  subCategory: z.string().trim().min(1).max(120).optional(),
+  source: SOURCE.optional(),
 });
+// Only the desk roles may rewrite what the complaint is about; engineers keep their diagnosis fields.
+const DETAIL_FIELDS = ['description', 'category', 'subCategory', 'source'] as const;
 
 /** Engineers may only see/act on tickets assigned to them; every other role sees everything. */
 export async function assertAccessible(req: Request, ticketId: string) {
@@ -70,7 +77,16 @@ export const update = asyncHandler(async (req: Request, res: Response) => {
   await assertAccessible(req, req.params.id);
   const parsed = updateSchema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid ticket payload', parsed.error.flatten());
-  res.json(await ticketService.updateTicket(req.params.id, parsed.data));
+  const touchesDetails = DETAIL_FIELDS.some((f) => parsed.data[f] !== undefined);
+  if (touchesDetails && !['ADMIN', 'SUPPORT_AGENT', 'MANAGER'].includes(req.user!.role)) {
+    throw ApiError.forbidden('Only admins, support agents and managers can edit ticket details');
+  }
+  res.json(await ticketService.updateTicket(req.params.id, parsed.data, req.user?.name));
+});
+
+export const remove = asyncHandler(async (req: Request, res: Response) => {
+  await ticketService.deleteTicket(req.params.id);
+  res.status(204).end();
 });
 
 export const assign = asyncHandler(async (req: Request, res: Response) => {

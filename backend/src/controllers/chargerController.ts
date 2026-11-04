@@ -4,21 +4,35 @@ import { asyncHandler } from '../middleware/errorHandler';
 import { ApiError } from '../utils/ApiError';
 import * as chargerService from '../services/chargerService';
 
-const createSchema = z.object({
-  id: z.string().min(1),
-  model: z.string().min(1),
+const isoDate = z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Must be a valid date');
+
+const baseSchema = z.object({
+  // The serial number is the primary key and appears in URLs, so keep it to a safe character set.
+  id: z
+    .string()
+    .trim()
+    .min(3)
+    .max(60)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'Serial may only contain letters, digits, dot, dash and underscore'),
+  model: z.string().trim().min(1).max(120),
   type: z.enum(['AC', 'DC']),
-  power: z.string().min(1),
-  installDate: z.string().min(1),
-  warrantyStart: z.string().min(1),
-  warrantyEnd: z.string().min(1),
-  firmware: z.string().min(1),
+  power: z.string().trim().min(1).max(40),
+  installDate: isoDate,
+  warrantyStart: isoDate,
+  warrantyEnd: isoDate,
+  firmware: z.string().trim().min(1).max(40),
   status: z.enum(['Online', 'Offline', 'Fault', 'Under Maintenance']).optional(),
-  lastMaintenance: z.string().nullable().optional(),
-  customerId: z.string().min(1),
-  location: z.string().min(1),
+  lastMaintenance: isoDate.nullable().optional(),
+  customerId: z.string().trim().min(1),
+  location: z.string().trim().min(1).max(80),
+  address: z.string().trim().max(300).optional(),
 });
-const updateSchema = createSchema.partial();
+const createSchema = baseSchema.refine((c) => Date.parse(c.warrantyEnd) >= Date.parse(c.warrantyStart), {
+  message: 'Warranty end must be on or after warranty start',
+  path: ['warrantyEnd'],
+});
+// The serial number can't be changed by an update; the warranty window is re-checked in the service.
+const updateSchema = baseSchema.omit({ id: true }).partial();
 
 export const list = asyncHandler(async (req: Request, res: Response) => {
   if (typeof req.query.customerId === 'string') {
@@ -41,4 +55,9 @@ export const update = asyncHandler(async (req: Request, res: Response) => {
   const parsed = updateSchema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid charger payload', parsed.error.flatten());
   res.json(await chargerService.updateCharger(req.params.id, parsed.data));
+});
+
+export const remove = asyncHandler(async (req: Request, res: Response) => {
+  await chargerService.deleteCharger(req.params.id);
+  res.status(204).end();
 });

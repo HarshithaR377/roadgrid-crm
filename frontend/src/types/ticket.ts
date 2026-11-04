@@ -77,7 +77,7 @@ export interface CreateTicketInput {
 
 /** Partial update payload for generic ticket field patches */
 export type UpdateTicketInput = Partial<
-  Pick<Ticket, 'status' | 'priority' | 'diagnosis' | 'rootCause' | 'actionTaken'>
+  Pick<Ticket, 'status' | 'priority' | 'diagnosis' | 'rootCause' | 'actionTaken' | 'description' | 'category' | 'subCategory' | 'source'>
 >;
 
 export interface SlaState {

@@ -116,3 +116,24 @@ export async function updateCustomer(id: string, patch: Partial<CreateCustomerIn
   }
   return getCustomerById(id);
 }
+
+/**
+ * Deletes a customer only when nothing references it. The schema cascades customer deletes to
+ * chargers, tickets and service history, so a plain DELETE would silently wipe that history —
+ * instead we refuse with a 409 and say what has to be moved or removed first.
+ */
+export async function deleteCustomer(id: string): Promise<void> {
+  await getCustomerById(id); // 404 if missing
+  const { rows } = await pool.query(
+    `SELECT
+       (SELECT count(*) FROM chargers WHERE customer_id = $1)::int AS chargers,
+       (SELECT count(*) FROM tickets WHERE customer_id = $1)::int AS tickets`,
+    [id],
+  );
+  const { chargers, tickets } = rows[0];
+  if (chargers || tickets) {
+    const parts = [chargers ? `${chargers} charger(s)` : null, tickets ? `${tickets} ticket(s)` : null].filter(Boolean);
+    throw ApiError.conflict(`Cannot delete customer ${id}: it still has ${parts.join(' and ')}. Delete or move those first.`);
+  }
+  await pool.query(`DELETE FROM customers WHERE id = $1`, [id]);
+}

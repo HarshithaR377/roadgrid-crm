@@ -146,10 +146,11 @@ export async function createTicket(input: CreateTicketInput): Promise<Ticket> {
   return assembleTicket(id);
 }
 
-export async function updateTicket(id: string, patch: UpdateTicketInput): Promise<Ticket> {
+export async function updateTicket(id: string, patch: UpdateTicketInput, actor = 'CS Agent'): Promise<Ticket> {
   await assembleTicket(id); // 404 if missing
   const colMap: Record<string, string> = {
     status: 'status', priority: 'priority', diagnosis: 'diagnosis', rootCause: 'root_cause', actionTaken: 'action_taken',
+    description: 'description', category: 'category', subCategory: 'sub_category', source: 'source',
   };
   const sets: string[] = [];
   const values: any[] = [];
@@ -160,11 +161,38 @@ export async function updateTicket(id: string, patch: UpdateTicketInput): Promis
       sets.push(`${col} = $${values.length}`);
     }
   });
+  // Keep the SLA window in step with the priority, as changeTicketPriority does.
+  if (patch.priority) {
+    values.push(SLA_HOURS[patch.priority]);
+    sets.push(`sla_hours = $${values.length}`);
+  }
   if (sets.length) {
     values.push(id);
-    await pool.query(`UPDATE tickets SET ${sets.join(', ')} WHERE id = $${values.length}`, values);
+    const detailsEdited = ['description', 'category', 'subCategory', 'source'].some((k) => (patch as any)[k] !== undefined);
+    await withTransaction(async (client) => {
+      await client.query(`UPDATE tickets SET ${sets.join(', ')} WHERE id = $${values.length}`, values);
+      if (detailsEdited) await pushTimeline(client, id, 'Ticket details edited.', actor);
+    });
   }
   return assembleTicket(id);
+}
+
+/**
+ * Permanently deletes a ticket. Timeline, comments, troubleshooting, attachments and service
+ * history rows go with it (ON DELETE CASCADE); stored attachment files are removed afterwards.
+ */
+export async function deleteTicket(id: string): Promise<void> {
+  const storedNames = await withTransaction(async (client) => {
+    const files = await client.query(
+      `SELECT stored_name FROM attachments WHERE ticket_id = $1 AND stored_name IS NOT NULL`,
+      [id],
+    );
+    const { rowCount } = await client.query(`DELETE FROM tickets WHERE id = $1`, [id]);
+    if (!rowCount) throw ApiError.notFound(`Ticket ${id} not found`);
+    return files.rows.map((r) => r.stored_name as string);
+  });
+  // Only after the rows are gone; a failed file removal leaves an orphan file, never a broken row.
+  await Promise.all(storedNames.map((n) => fileStorage.delete(n).catch(() => undefined)));
 }
 
 export async function changeTicketStatus(id: string, status: TicketStatus): Promise<Ticket> {

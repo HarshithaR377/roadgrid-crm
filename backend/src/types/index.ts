@@ -170,7 +170,7 @@ export interface CreateTicketInput {
 }
 
 export type UpdateTicketInput = Partial<
-  Pick<Ticket, 'status' | 'priority' | 'diagnosis' | 'rootCause' | 'actionTaken'>
+  Pick<Ticket, 'status' | 'priority' | 'diagnosis' | 'rootCause' | 'actionTaken' | 'description' | 'category' | 'subCategory' | 'source'>
 >;
 
 export interface WarrantyRecord {

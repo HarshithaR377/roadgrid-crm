@@ -1,5 +1,5 @@
 import type { Customer } from '@/types/customer';
-import { get, post, put } from './apiClient';
+import { del, get, post, put } from './apiClient';
 
 export async function getCustomers(): Promise<Customer[]> {
   return get<Customer[]>('/customers');
@@ -29,4 +29,9 @@ export async function createCustomer(input: CreateCustomerInput): Promise<Custom
 
 export async function updateCustomer(id: string, patch: Partial<CreateCustomerInput>): Promise<Customer> {
   return put<Customer>(`/customers/${encodeURIComponent(id)}`, patch);
+}
+
+/** Admin-only. Rejected with 409 while the customer still has chargers or tickets. */
+export async function deleteCustomer(id: string): Promise<void> {
+  return del(`/customers/${encodeURIComponent(id)}`);
 }

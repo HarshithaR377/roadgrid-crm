@@ -5,14 +5,20 @@ import { ApiError } from '../utils/ApiError';
 import * as customerService from '../services/customerService';
 
 const createSchema = z.object({
-  id: z.string().optional(),
-  name: z.string().min(1),
-  company: z.string().min(1),
-  phone: z.string().min(1),
-  email: z.string().email(),
-  location: z.string().min(1),
+  id: z.string().trim().min(1).max(40).optional(),
+  name: z.string().trim().min(1).max(120),
+  company: z.string().trim().min(1).max(160),
+  phone: z
+    .string()
+    .trim()
+    .min(5)
+    .max(30)
+    .regex(/^[0-9+()\-\s]+$/, 'Phone may only contain digits, spaces, +, - and ()'),
+  email: z.string().trim().email(),
+  location: z.string().trim().min(1).max(80),
 });
-const updateSchema = createSchema.partial();
+// The customer id is generated on create and can't be changed afterwards.
+const updateSchema = createSchema.omit({ id: true }).partial();
 
 export const list = asyncHandler(async (req: Request, res: Response) => {
   if (typeof req.query.q === 'string' && req.query.q.trim()) {
@@ -35,4 +41,9 @@ export const update = asyncHandler(async (req: Request, res: Response) => {
   const parsed = updateSchema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid customer payload', parsed.error.flatten());
   res.json(await customerService.updateCustomer(req.params.id, parsed.data));
+});
+
+export const remove = asyncHandler(async (req: Request, res: Response) => {
+  await customerService.deleteCustomer(req.params.id);
+  res.status(204).end();
 });

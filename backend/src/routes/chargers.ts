@@ -9,5 +9,7 @@ router.get('/', chargerController.list);
 router.get('/:id', chargerController.getOne);
 router.post('/', canWrite, chargerController.create);
 router.put('/:id', canWrite, chargerController.update);
+// Admin-only; refused with 409 while tickets or service history reference the charger.
+router.delete('/:id', requireRole('ADMIN'), chargerController.remove);
 
 export default router;

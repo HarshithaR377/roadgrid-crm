@@ -24,4 +24,8 @@ export class ApiError extends Error {
   static forbidden(message = 'Forbidden') {
     return new ApiError(message, 403);
   }
+
+  static conflict(message: string) {
+    return new ApiError(message, 409);
+  }
 }

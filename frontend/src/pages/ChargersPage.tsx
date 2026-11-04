@@ -11,6 +11,12 @@ import { CHARGER_STATUSES } from '@/types/common';
 import { warrantyInfo } from '@/utils/warranty';
 import { fmtDate } from '@/utils/date';
 import { statusTone } from '@/utils/ticketHelpers';
+import { ChargerFormModal } from '@/components/forms/ChargerFormModal';
+import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal';
+import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/context/ToastContext';
+import { deleteCharger } from '@/services/chargerService';
+import { canEditRecords, isAdmin } from '@/utils/permissions';
 
 function ChargerStatusBadge({ status }: { status: Charger['status'] }) {
   const tone = status === 'Online' ? 'green' : status === 'Offline' ? 'grey' : status === 'Fault' ? 'red' : 'amber';
@@ -22,8 +28,13 @@ function ChargerStatusBadge({ status }: { status: Charger['status'] }) {
 }
 
 export function ChargersPage() {
-  const { chargers, tickets, getCustomerById } = useCrmData();
+  const { chargers, tickets, getCustomerById, refreshAll } = useCrmData();
   const { openRaiseTicket } = useRaiseTicket();
+  const { user } = useAuth();
+  const { pushToast } = useToast();
+  const canEdit = canEditRecords(user?.role);
+  const canDelete = isAdmin(user?.role);
+  const [modal, setModal] = useState<'add' | 'edit' | 'delete' | null>(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -70,6 +81,11 @@ export function ChargersPage() {
           ))}
         </div>
         <span style={{ color: 'var(--ink-faint)', fontSize: 12.5, marginLeft: 'auto' }}>{rows.length} chargers</span>
+        {canEdit && (
+          <button className="btn btn-primary btn-sm" onClick={() => setModal('add')}>
+            <Icon name="plus" size={14} /> Register Charger
+          </button>
+        )}
       </div>
       <div className="card">
         <div className="table-wrap">
@@ -202,12 +218,52 @@ export function ChargersPage() {
               )}
             </tbody>
           </table>
-          <div style={{ marginTop: 16 }}>
+          <div className="detail-actions">
             <button className="btn btn-primary" onClick={() => openRaiseTicket(openCharger.id)}>
               <Icon name="plus" size={14} /> Raise Complaint for this Charger
             </button>
+            {canEdit && (
+              <button className="btn btn-ghost" onClick={() => setModal('edit')}>
+                <Icon name="edit" size={14} /> Edit Charger
+              </button>
+            )}
+            {canDelete && (
+              <button className="btn btn-danger" onClick={() => setModal('delete')}>
+                Delete
+              </button>
+            )}
           </div>
         </SlideOver>
+      )}
+
+      {modal === 'add' && <ChargerFormModal onClose={() => setModal(null)} onSaved={(ch) => setOpenCharger(ch)} />}
+      {modal === 'edit' && openCharger && (
+        <ChargerFormModal charger={openCharger} onClose={() => setModal(null)} onSaved={(ch) => setOpenCharger(ch)} />
+      )}
+      {modal === 'delete' && openCharger && (
+        <ConfirmDeleteModal
+          title="Delete Charger"
+          disabled={chargerTickets.length > 0}
+          onClose={() => setModal(null)}
+          onConfirm={async () => {
+            await deleteCharger(openCharger.id);
+            pushToast(`Charger ${openCharger.id} deleted`);
+            setModal(null);
+            setOpenCharger(null);
+            await refreshAll();
+          }}
+        >
+          {chargerTickets.length > 0 ? (
+            <div className="cell-sub">
+              <b>{openCharger.id}</b> has {chargerTickets.length} ticket(s). Chargers with service history can't be deleted — set its status to
+              Offline instead.
+            </div>
+          ) : (
+            <div className="cell-sub">
+              Permanently delete charger <b>{openCharger.id}</b> ({openCharger.model})? This cannot be undone.
+            </div>
+          )}
+        </ConfirmDeleteModal>
       )}
     </div>
   );

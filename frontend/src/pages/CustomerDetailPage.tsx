@@ -8,6 +8,14 @@ import { CrossTicketTimeline } from '@/components/tickets/TicketTimeline';
 import { warrantyInfo } from '@/utils/warranty';
 import { fmtDate } from '@/utils/date';
 import { priorityTone, statusTone } from '@/utils/ticketHelpers';
+import { Icon } from '@/components/common/Icon';
+import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal';
+import { CustomerFormModal } from '@/components/forms/CustomerFormModal';
+import { ChargerFormModal } from '@/components/forms/ChargerFormModal';
+import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/context/ToastContext';
+import { deleteCustomer } from '@/services/customerService';
+import { canEditRecords, isAdmin } from '@/utils/permissions';
 
 type TabKey = 'overview' | 'chargers' | 'tickets' | 'service' | 'warranty' | 'activity';
 
@@ -23,14 +31,20 @@ const TABS: { key: TabKey; label: string }[] = [
 export function CustomerDetailPage() {
   const { customerId } = useParams<{ customerId: string }>();
   const navigate = useNavigate();
-  const { getCustomerById, chargers, tickets, getEngineerById } = useCrmData();
+  const { getCustomerById, chargers, tickets, getEngineerById, refreshAll } = useCrmData();
+  const { user } = useAuth();
+  const { pushToast } = useToast();
   const [tab, setTab] = useState<TabKey>('overview');
+  const [modal, setModal] = useState<'edit' | 'delete' | 'addCharger' | null>(null);
 
   const customer = customerId ? getCustomerById(customerId) : undefined;
   if (!customer) return <EmptyState>Customer not found.</EmptyState>;
 
   const customerChargers = chargers.filter((c) => c.customerId === customer.id);
   const customerTickets = tickets.filter((t) => t.customerId === customer.id);
+  const canEdit = canEditRecords(user?.role);
+  const canDelete = isAdmin(user?.role);
+  const deleteBlocked = customerChargers.length > 0 || customerTickets.length > 0;
 
   return (
     <div>
@@ -42,7 +56,53 @@ export function CustomerDetailPage() {
             {customer.company} · {customer.location} · {customer.id}
           </div>
         </div>
+        {(canEdit || canDelete) && (
+          <div className="page-actions">
+            {canEdit && (
+              <>
+                <button className="btn btn-ghost btn-sm" onClick={() => setModal('addCharger')}>
+                  <Icon name="plus" size={13} /> Add Charger
+                </button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setModal('edit')}>
+                  <Icon name="edit" size={13} /> Edit
+                </button>
+              </>
+            )}
+            {canDelete && (
+              <button className="btn btn-danger btn-sm" onClick={() => setModal('delete')}>
+                Delete
+              </button>
+            )}
+          </div>
+        )}
       </div>
+
+      {modal === 'edit' && <CustomerFormModal customer={customer} onClose={() => setModal(null)} />}
+      {modal === 'addCharger' && <ChargerFormModal defaultCustomerId={customer.id} onClose={() => setModal(null)} />}
+      {modal === 'delete' && (
+        <ConfirmDeleteModal
+          title="Delete Customer"
+          disabled={deleteBlocked}
+          onClose={() => setModal(null)}
+          onConfirm={async () => {
+            await deleteCustomer(customer.id);
+            pushToast(`Customer ${customer.name} deleted`);
+            navigate('/customers');
+            await refreshAll();
+          }}
+        >
+          {deleteBlocked ? (
+            <div className="cell-sub">
+              <b>{customer.name}</b> still has {customerChargers.length} charger(s) and {customerTickets.length} ticket(s). Delete or move those
+              first — customers with history can't be deleted, so their service records are never lost.
+            </div>
+          ) : (
+            <div className="cell-sub">
+              Permanently delete <b>{customer.name}</b> ({customer.id})? This cannot be undone.
+            </div>
+          )}
+        </ConfirmDeleteModal>
+      )}
       <div className="tabs">
         {TABS.map((t) => (
           <div key={t.key} className={'tab' + (tab === t.key ? ' active' : '')} onClick={() => setTab(t.key)}>

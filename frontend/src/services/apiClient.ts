@@ -72,6 +72,10 @@ export function put<T>(path: string, body?: unknown): Promise<T> {
   return apiFetch<T>(path, { method: 'PUT', body: body !== undefined ? JSON.stringify(body) : undefined });
 }
 
+export function del<T = void>(path: string): Promise<T> {
+  return apiFetch<T>(path, { method: 'DELETE' });
+}
+
 async function errorMessageFrom(res: Response): Promise<string> {
   try {
     const body = await res.json();

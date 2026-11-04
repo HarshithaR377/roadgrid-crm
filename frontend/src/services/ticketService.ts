@@ -8,7 +8,7 @@ import type {
   TroubleshootResult,
   UpdateTicketInput,
 } from '@/types';
-import { downloadFile, get, post, put, uploadForm } from './apiClient';
+import { del, downloadFile, get, post, put, uploadForm } from './apiClient';
 
 export interface TicketFilters {
   query?: string;
@@ -51,6 +51,11 @@ export async function createTicket(input: CreateTicketInput): Promise<Ticket> {
 
 export async function updateTicket(id: string, patch: UpdateTicketInput): Promise<Ticket> {
   return put<Ticket>(`/tickets/${encodeURIComponent(id)}`, patch);
+}
+
+/** Admin-only. Permanently removes the ticket and everything attached to it. */
+export async function deleteTicket(id: string): Promise<void> {
+  return del(`/tickets/${encodeURIComponent(id)}`);
 }
 
 export async function changeTicketStatus(id: string, status: TicketStatus): Promise<Ticket> {

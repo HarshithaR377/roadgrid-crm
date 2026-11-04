@@ -5,12 +5,18 @@ import { Icon } from '@/components/common/Icon';
 import { COMPLAINT_CATEGORIES, ESCALATION_LEVELS, PRIORITIES } from '@/types/common';
 import { SLA_HOURS } from '@/data/constants';
 import { priorityTone } from '@/utils/ticketHelpers';
+import { useAuth } from '@/context/AuthContext';
+import { isAdmin } from '@/utils/permissions';
+import { UserManagement } from '@/components/settings/UserManagement';
 
 export function SettingsPage() {
   const { engineers } = useCrmData();
+  const { user } = useAuth();
 
   return (
     <div>
+      {isAdmin(user?.role) && <UserManagement />}
+
       <div className="section-head">
         <h2>Complaint Categories</h2>
       </div>

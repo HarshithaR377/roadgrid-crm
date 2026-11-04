@@ -54,11 +54,19 @@ export interface CreateChargerInput {
   replacedFromSerial?: string | null;
 }
 
+async function assertCustomerExists(customerId: string) {
+  const { rows } = await pool.query(`SELECT 1 FROM customers WHERE id = $1`, [customerId]);
+  if (!rows[0]) throw ApiError.badRequest(`Customer ${customerId} does not exist`);
+}
+
 export async function createCharger(input: CreateChargerInput): Promise<Charger> {
+  const dup = await pool.query(`SELECT 1 FROM chargers WHERE id = $1`, [input.id]);
+  if (dup.rows[0]) throw ApiError.conflict(`A charger with serial ${input.id} already exists`);
+  await assertCustomerExists(input.customerId);
   await pool.query(
     `INSERT INTO chargers
       (id, model, type, power, install_date, warranty_start, warranty_end, firmware, status, last_maintenance, customer_id, location, address, replaced_from_serial)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9,'Online'),$10,$11,$12,$13,$14)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9::charger_status,'Online'),$10,$11,$12,$13,$14)`,
     [
       input.id, input.model, input.type, input.power, input.installDate, input.warrantyStart,
       input.warrantyEnd, input.firmware, input.status ?? null, input.lastMaintenance ?? null,
@@ -69,7 +77,12 @@ export async function createCharger(input: CreateChargerInput): Promise<Charger>
 }
 
 export async function updateCharger(id: string, patch: Partial<CreateChargerInput>): Promise<Charger> {
-  await getChargerById(id);
+  const current = await getChargerById(id);
+  // Check the warranty window using whichever dates the row will have after this update.
+  const start = patch.warrantyStart ?? current.warrantyStart;
+  const end = patch.warrantyEnd ?? current.warrantyEnd;
+  if (Date.parse(end) < Date.parse(start)) throw ApiError.badRequest('Warranty end must be on or after warranty start');
+  if (patch.customerId && patch.customerId !== current.customerId) await assertCustomerExists(patch.customerId);
   const colMap: Record<string, string> = {
     model: 'model', type: 'type', power: 'power', installDate: 'install_date',
     warrantyStart: 'warranty_start', warrantyEnd: 'warranty_end', firmware: 'firmware',
@@ -90,4 +103,29 @@ export async function updateCharger(id: string, patch: Partial<CreateChargerInpu
     await pool.query(`UPDATE chargers SET ${sets.join(', ')} WHERE id = $${values.length}`, values);
   }
   return getChargerById(id);
+}
+
+/**
+ * Deletes a charger only when no ticket, service record or replacement link points at it.
+ * Those references are ON DELETE SET NULL, so deleting would quietly detach the history.
+ */
+export async function deleteCharger(id: string): Promise<void> {
+  await getChargerById(id); // 404 if missing
+  const { rows } = await pool.query(
+    `SELECT
+       (SELECT count(*) FROM tickets WHERE charger_id = $1)::int AS tickets,
+       (SELECT count(*) FROM service_history WHERE charger_id = $1)::int AS services,
+       (SELECT count(*) FROM chargers WHERE replaced_from_serial = $1)::int AS replacements`,
+    [id],
+  );
+  const { tickets, services, replacements } = rows[0];
+  if (tickets || services || replacements) {
+    const parts = [
+      tickets ? `${tickets} ticket(s)` : null,
+      services ? `${services} service record(s)` : null,
+      replacements ? 'a replacement charger linked to it' : null,
+    ].filter(Boolean);
+    throw ApiError.conflict(`Cannot delete charger ${id}: it has ${parts.join(', ')}.`);
+  }
+  await pool.query(`DELETE FROM chargers WHERE id = $1`, [id]);
 }

@@ -9,5 +9,7 @@ router.get('/', customerController.list);
 router.get('/:id', customerController.getOne);
 router.post('/', canWrite, customerController.create);
 router.put('/:id', canWrite, customerController.update);
+// Admin-only; refused with 409 while the customer still has chargers or tickets.
+router.delete('/:id', requireRole('ADMIN'), customerController.remove);
 
 export default router;

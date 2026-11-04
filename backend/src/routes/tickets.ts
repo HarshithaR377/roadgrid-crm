@@ -12,6 +12,8 @@ router.get('/:id', ticketController.getOne);
 router.post('/', requireRole('ADMIN', 'SUPPORT_AGENT'), ticketController.create);
 
 router.put('/:id', requireRole('ADMIN', 'SUPPORT_AGENT', 'ENGINEER', 'MANAGER'), ticketController.update);
+// Permanently removes the ticket, its timeline/comments/attachments and stored files. Admin-only.
+router.delete('/:id', requireRole('ADMIN'), ticketController.remove);
 router.post('/:id/assign', requireRole('ADMIN', 'SUPPORT_AGENT', 'MANAGER'), ticketController.assign);
 router.post('/:id/comments', requireRole('ADMIN', 'SUPPORT_AGENT', 'ENGINEER', 'MANAGER'), ticketController.comment);
 // multipart/form-data with a single `file` field — see middleware/upload.ts for size/type rules.

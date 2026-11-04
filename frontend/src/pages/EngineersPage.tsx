@@ -7,16 +7,37 @@ import { SlideOver } from '@/components/common/SlideOver';
 import { EmptyState } from '@/components/common/EmptyState';
 import type { Engineer } from '@/types/engineer';
 import { priorityTone, slaStatus, statusTone } from '@/utils/ticketHelpers';
+import { Icon } from '@/components/common/Icon';
+import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal';
+import { EngineerFormModal } from '@/components/forms/EngineerFormModal';
+import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/context/ToastContext';
+import { deleteEngineer } from '@/services/engineerService';
+import { isAdmin } from '@/utils/permissions';
 
 export function EngineersPage() {
-  const { engineers, tickets, getCustomerById } = useCrmData();
+  const { engineers, tickets, getCustomerById, refreshAll } = useCrmData();
+  const { user } = useAuth();
+  const { pushToast } = useToast();
   const navigate = useNavigate();
   const [openEng, setOpenEng] = useState<Engineer | null>(null);
+  const [modal, setModal] = useState<'add' | 'edit' | 'delete' | null>(null);
+  const canManage = isAdmin(user?.role);
 
   const engineerTickets = openEng ? tickets.filter((t) => t.assignedEngineerId === openEng.id) : [];
 
   return (
     <div>
+      {canManage && (
+        <div className="toolbar">
+          <span style={{ color: 'var(--ink-faint)', fontSize: 12.5 }}>{engineers.length} engineers</span>
+          <div className="page-actions">
+            <button className="btn btn-primary btn-sm" onClick={() => setModal('add')}>
+              <Icon name="plus" size={14} /> Add Engineer
+            </button>
+          </div>
+        </div>
+      )}
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))' }}>
         {engineers.map((e) => (
           <div className="card card-pad" key={e.id} style={{ cursor: 'pointer' }} onClick={() => setOpenEng(e)}>
@@ -123,7 +144,45 @@ export function EngineersPage() {
               )}
             </tbody>
           </table>
+          {canManage && (
+            <div className="detail-actions">
+              <button className="btn btn-ghost" onClick={() => setModal('edit')}>
+                <Icon name="edit" size={14} /> Edit Engineer
+              </button>
+              <button className="btn btn-danger" onClick={() => setModal('delete')}>
+                Delete
+              </button>
+            </div>
+          )}
         </SlideOver>
+      )}
+
+      {modal === 'add' && <EngineerFormModal onClose={() => setModal(null)} />}
+      {modal === 'edit' && openEng && <EngineerFormModal engineer={openEng} onClose={() => setModal(null)} onSaved={(e) => setOpenEng(e)} />}
+      {modal === 'delete' && openEng && (
+        <ConfirmDeleteModal
+          title="Delete Engineer"
+          disabled={openEng.totalTickets > 0}
+          onClose={() => setModal(null)}
+          onConfirm={async () => {
+            await deleteEngineer(openEng.id);
+            pushToast(`Engineer ${openEng.name} deleted`);
+            setModal(null);
+            setOpenEng(null);
+            await refreshAll();
+          }}
+        >
+          {openEng.totalTickets > 0 ? (
+            <div className="cell-sub">
+              <b>{openEng.name}</b> has handled {openEng.totalTickets} ticket(s). Engineers with ticket history can't be deleted — set them to
+              Busy instead, or deactivate their login in Settings.
+            </div>
+          ) : (
+            <div className="cell-sub">
+              Permanently delete <b>{openEng.name}</b> ({openEng.empId})? If they have a login, deactivate it in Settings → User Management first.
+            </div>
+          )}
+        </ConfirmDeleteModal>
       )}
     </div>
   );

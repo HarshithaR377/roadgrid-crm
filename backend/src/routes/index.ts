@@ -5,6 +5,7 @@ import chargerRoutes from './chargers';
 import engineerRoutes from './engineers';
 import ticketRoutes from './tickets';
 import attachmentRoutes from './attachments';
+import userRoutes from './users';
 import { warrantyRouter, serviceHistoryRouter, dashboardRouter, reportsRouter } from './misc';
 import { requireAuth } from '../middleware/auth';
 
@@ -19,6 +20,7 @@ router.use('/chargers', requireAuth, chargerRoutes);
 router.use('/engineers', requireAuth, engineerRoutes);
 router.use('/tickets', requireAuth, ticketRoutes);
 router.use('/attachments', requireAuth, attachmentRoutes);
+router.use('/users', requireAuth, userRoutes);
 router.use('/warranty', requireAuth, warrantyRouter);
 router.use('/service-history', requireAuth, serviceHistoryRouter);
 router.use('/dashboard', requireAuth, dashboardRouter);

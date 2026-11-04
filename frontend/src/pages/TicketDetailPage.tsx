@@ -29,43 +29,25 @@ import {
   saveServiceNote,
   sendCommunication,
   downloadAttachment,
+  deleteTicket,
   updateTroubleshootingStep,
   uploadAttachment,
 } from '@/services/ticketService';
+import { UPLOAD_ACCEPT, UPLOAD_ROLES, fmtBytes, validateUploadFile } from '@/utils/attachments';
+import { canEditTicketDetails, errorMessage as errorText, isAdmin } from '@/utils/permissions';
+import { EditTicketModal } from '@/components/tickets/EditTicketModal';
+import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal';
 
 type TabKey = 'history' | 'troubleshooting' | 'communication';
-type ModalKey = 'assign' | 'priority' | 'status' | 'comment' | 'attach' | 'escalate' | 'resolve' | 'close' | null;
-
-// Mirrors the backend allowlist in backend/src/middleware/upload.ts — checked here only for fast feedback.
-const UPLOAD_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.xlsx,.docx';
-const UPLOAD_EXTENSIONS = UPLOAD_ACCEPT.split(',').map((e) => e.slice(1));
-const UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
-const UPLOAD_ROLES = ['ADMIN', 'SUPPORT_AGENT', 'ENGINEER'];
-
-function fmtBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/** Returns an error message if the file can't be uploaded, otherwise null. */
-function validateUploadFile(file: File): string | null {
-  const ext = file.name.includes('.') ? file.name.split('.').pop()!.toLowerCase() : '';
-  if (!UPLOAD_EXTENSIONS.includes(ext)) return 'File type not allowed. Allowed: JPG, PNG, WEBP, PDF, TXT, CSV, XLSX, DOCX.';
-  if (file.size > UPLOAD_MAX_BYTES) return 'File is too large. Maximum size is 10 MB.';
-  if (file.size === 0) return 'The selected file is empty.';
-  return null;
-}
-
-function errorText(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
-}
+type ModalKey = 'assign' | 'priority' | 'status' | 'comment' | 'attach' | 'escalate' | 'resolve' | 'close' | 'edit' | 'delete' | null;
 
 interface ActionDef {
   key: Exclude<ModalKey, null>;
   label: string;
   icon: IconName;
   disabled?: boolean;
+  /** Not shown at all for this user's role. */
+  hidden?: boolean;
 }
 
 export function TicketDetailPage() {
@@ -245,7 +227,7 @@ export function TicketDetailPage() {
     pushToast(`Update sent via ${channel}`);
   }
 
-  const ACTIONS: ActionDef[] = [
+  const ALL_ACTIONS: ActionDef[] = [
     { key: 'assign', label: 'Assign Engineer', icon: 'engineers' },
     { key: 'priority', label: 'Change Priority', icon: 'flag' },
     { key: 'status', label: 'Change Status', icon: 'checkCircle' },
@@ -254,7 +236,10 @@ export function TicketDetailPage() {
     { key: 'escalate', label: 'Escalate', icon: 'alert', disabled: ticket.status === 'Closed' },
     { key: 'resolve', label: 'Mark Resolved', icon: 'checkCircle', disabled: ['Resolved', 'Closed'].includes(ticket.status) },
     { key: 'close', label: 'Close Ticket', icon: 'close', disabled: ticket.status !== 'Resolved' },
+    { key: 'edit', label: 'Edit Details', icon: 'edit', hidden: !canEditTicketDetails(user?.role) },
+    { key: 'delete', label: 'Delete Ticket', icon: 'alert', hidden: !isAdmin(user?.role) },
   ];
+  const ACTIONS = ALL_ACTIONS.filter((a) => !a.hidden);
 
   return (
     <div>
@@ -553,6 +538,37 @@ export function TicketDetailPage() {
         <ActionModal title="Close Ticket" onClose={() => setModal(null)} onConfirm={doCloseTicket} confirmLabel="Close Ticket">
           <div className="cell-sub">Confirm that the customer has verified the resolution before closing {ticket.id}.</div>
         </ActionModal>
+      )}
+
+      {modal === 'edit' && (
+        <EditTicketModal
+          ticket={ticket}
+          onClose={() => setModal(null)}
+          onSaved={async (updated) => {
+            await afterMutation(updated);
+            setModal(null);
+            pushToast(`${ticket.id} updated`);
+          }}
+        />
+      )}
+
+      {modal === 'delete' && (
+        <ConfirmDeleteModal
+          title="Delete Ticket"
+          confirmLabel="Delete Permanently"
+          onClose={() => setModal(null)}
+          onConfirm={async () => {
+            await deleteTicket(ticket.id);
+            pushToast(`${ticket.id} deleted`);
+            navigate('/tickets');
+            await refreshAll();
+          }}
+        >
+          <div className="cell-sub">
+            Permanently delete <b>{ticket.id}</b> with its timeline, comments, troubleshooting, attachments and service-history entry? This
+            cannot be undone. To keep the record, close the ticket instead.
+          </div>
+        </ConfirmDeleteModal>
       )}
     </div>
   );

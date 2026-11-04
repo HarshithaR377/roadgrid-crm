@@ -33,22 +33,25 @@ interface ConfirmModalProps {
   onConfirm: () => void;
   confirmLabel?: string;
   disabled?: boolean;
+  /** Red confirm button, for deletes and other destructive actions. */
+  danger?: boolean;
+  size?: ModalProps['size'];
   children: React.ReactNode;
 }
 
 /** Small modal with a standard Cancel / Confirm footer — used by all ticket quick-actions. */
-export function ActionModal({ title, onClose, onConfirm, confirmLabel = 'Save', disabled, children }: ConfirmModalProps) {
+export function ActionModal({ title, onClose, onConfirm, confirmLabel = 'Save', disabled, danger, size = 'narrow', children }: ConfirmModalProps) {
   return (
     <Modal
       title={title}
       onClose={onClose}
-      size="narrow"
+      size={size}
       footer={
         <>
           <button className="btn btn-ghost" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn btn-primary" disabled={disabled} onClick={onConfirm}>
+          <button className={danger ? 'btn btn-danger' : 'btn btn-primary'} disabled={disabled} onClick={onConfirm}>
             {confirmLabel}
           </button>
         </>
