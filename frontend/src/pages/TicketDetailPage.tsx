@@ -17,7 +17,7 @@ import type { Ticket } from '@/types/ticket';
 import type { CommunicationChannel, EscalationLevel, Priority, TicketStatus, TroubleshootResult } from '@/types/common';
 import { ESCALATION_LEVELS, PRIORITIES, TICKET_STATUSES } from '@/types/common';
 import { fmtDateTime } from '@/utils/date';
-import { priorityTone, statusTone } from '@/utils/ticketHelpers';
+import { priorityTone, slaBadgeTone, slaStatus, statusTone } from '@/utils/ticketHelpers';
 import {
   addComment,
   assignEngineer,
@@ -249,6 +249,9 @@ export function TicketDetailPage() {
         </button>
         <div style={{ fontSize: 19, fontWeight: 700 }}>{ticket.id}</div>
         <Badge tone={statusTone(ticket.status)}>{ticket.status}</Badge>
+        <Badge tone={slaBadgeTone(slaStatus(ticket))} dot>
+          SLA: {slaStatus(ticket).label}
+        </Badge>
         <Badge tone={priorityTone(ticket.priority)}>{ticket.priority} Priority</Badge>
         {charger && <WarrantyPill charger={charger} />}
       </div>

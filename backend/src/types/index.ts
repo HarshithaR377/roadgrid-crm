@@ -147,6 +147,9 @@ export interface Ticket {
   assignedEngineerId: string | null;
   createdDate: string;
   slaHours: number;
+  /** created date + SLA hours (see utils/sla.ts). */
+  slaDueAt: string;
+  slaState: 'On Track' | 'At Risk' | 'Overdue' | 'Completed';
   attachments: Attachment[];
   troubleshooting: TroubleshootingStep[];
   comments: TicketComment[];
@@ -198,6 +201,8 @@ export interface StatCardData {
   label: string;
   value: number;
   icon: string;
+  /** Optional in-app route the card opens when clicked. */
+  link?: string;
 }
 
 export interface DistributionSlice {

@@ -1,5 +1,6 @@
 import { pool } from '../config/db';
 import { warrantyInfo, statusTone } from '../utils/domain';
+import { SLA_SQL } from '../utils/sla';
 import type { StatCardData, DistributionSlice, TrendPoint } from '../types';
 
 const COMPLAINT_CATEGORIES = [
@@ -28,6 +29,13 @@ export async function getDashboardStats(): Promise<StatCardData[]> {
   const chargerRows = await pool.query(`SELECT warranty_end FROM chargers`);
   const warrantyExpiring = chargerRows.rows.filter((c) => warrantyInfo(c.warranty_end).status === 'Expiring Soon').length;
 
+  const slaRes = await pool.query(
+    `SELECT count(*) FILTER (WHERE ${SLA_SQL.overdue})::int AS overdue,
+            count(*) FILTER (WHERE ${SLA_SQL.at_risk})::int AS at_risk
+     FROM tickets t`,
+  );
+  const { overdue, at_risk: atRisk } = slaRes.rows[0];
+
   return [
     { label: 'Total Customers', value: customers.rows[0].n, icon: 'customers' },
     { label: 'Total Chargers', value: chargerRows.rows.length, icon: 'chargers' },
@@ -38,6 +46,9 @@ export async function getDashboardStats(): Promise<StatCardData[]> {
     { label: 'Waiting for Customer', value: waitingOnCustomer, icon: 'waiting' },
     { label: 'Resolved Tickets', value: resolved, icon: 'resolved' },
     { label: 'Warranty Expiring Soon', value: warrantyExpiring, icon: 'warranty' },
+    // `link` lets the dashboard card open the matching ticket filter.
+    { label: 'SLA Overdue', value: overdue, icon: 'slaOverdue', link: '/tickets?sla=overdue' },
+    { label: 'SLA At Risk', value: atRisk, icon: 'slaAtRisk', link: '/tickets?sla=at_risk' },
   ];
 }
 

@@ -6,7 +6,7 @@ import { Badge } from '@/components/common/Badge';
 import { SlideOver } from '@/components/common/SlideOver';
 import { EmptyState } from '@/components/common/EmptyState';
 import type { Engineer } from '@/types/engineer';
-import { priorityTone, slaStatus, statusTone } from '@/utils/ticketHelpers';
+import { priorityTone, slaBadgeTone, slaStatus, statusTone } from '@/utils/ticketHelpers';
 import { Icon } from '@/components/common/Icon';
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal';
 import { EngineerFormModal } from '@/components/forms/EngineerFormModal';
@@ -127,7 +127,7 @@ export function EngineersPage() {
                       <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>
                     </td>
                     <td>
-                      <Badge tone={sla.tone === 'good' ? 'green' : sla.tone === 'warn' ? 'amber' : 'red'}>{sla.label}</Badge>
+                      <Badge tone={slaBadgeTone(sla)}>{sla.label}</Badge>
                     </td>
                     <td>
                       <Badge tone={statusTone(t.status)}>{t.status}</Badge>

@@ -4,6 +4,9 @@ import { asyncHandler } from '../middleware/errorHandler';
 import { ApiError } from '../utils/ApiError';
 import * as ticketService from '../services/ticketService';
 import { parseSingleUpload } from '../middleware/upload';
+import { SLA_FILTERS } from '../utils/sla';
+
+const SLA_FILTER = z.enum(SLA_FILTERS);
 
 const CATEGORY = z.enum([
   'Charger Not Working', 'Charging Failure', 'App Not Working', 'RFID Issue', 'Display Issue',
@@ -57,6 +60,11 @@ export const list = asyncHandler(async (req: Request, res: Response) => {
     customerId: typeof req.query.customerId === 'string' ? req.query.customerId : undefined,
     chargerId: typeof req.query.chargerId === 'string' ? req.query.chargerId : undefined,
   };
+  if (req.query.sla !== undefined) {
+    const sla = SLA_FILTER.safeParse(req.query.sla);
+    if (!sla.success) throw ApiError.badRequest(`sla must be one of: ${SLA_FILTERS.join(', ')}`);
+    filters.sla = sla.data;
+  }
   // Engineers only ever see their own assigned tickets, regardless of query params.
   if (req.user?.role === 'ENGINEER') filters.engineerId = req.user.engineerId ?? '__none__';
   res.json(await ticketService.getTickets(filters));

@@ -20,6 +20,8 @@ const STAT_ICONS: Record<string, IconName> = {
   waiting: 'clock',
   resolved: 'checkCircle',
   warranty: 'warranty',
+  slaOverdue: 'alert',
+  slaAtRisk: 'clock',
 };
 
 export function DashboardPage() {
@@ -44,7 +46,17 @@ export function DashboardPage() {
     <div>
       <div className="grid stat-grid">
         {stats.map((s, i) => (
-          <div className="card stat-card" key={i}>
+          <div
+            className={
+              'card stat-card' +
+              (s.link ? ' stat-card-link' : '') +
+              (s.icon === 'slaOverdue' && s.value > 0 ? ' stat-card-danger' : '') +
+              (s.icon === 'slaAtRisk' && s.value > 0 ? ' stat-card-warn' : '')
+            }
+            key={i}
+            onClick={s.link ? () => navigate(s.link!) : undefined}
+            role={s.link ? 'link' : undefined}
+          >
             <div className="top">
               <div className="stat-icon">
                 <Icon name={STAT_ICONS[s.icon] ?? 'dashboard'} size={16} />

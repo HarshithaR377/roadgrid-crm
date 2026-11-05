@@ -285,6 +285,36 @@ CREATE TABLE IF NOT EXISTS notifications (
   sent_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- ===================== Outgoing notifications =====================
+-- One row per message attempt (email today; WhatsApp/SMS channels can be added later).
+-- status: SENT, FAILED (error holds the reason) or SKIPPED (e.g. recipient has no email on file).
+CREATE TABLE IF NOT EXISTS notification_log (
+  id         BIGSERIAL PRIMARY KEY,
+  ticket_id  TEXT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+  channel    TEXT NOT NULL DEFAULT 'email',
+  recipient  TEXT NOT NULL,
+  type       TEXT NOT NULL,
+  status     TEXT NOT NULL,
+  error      TEXT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_notification_log_ticket ON notification_log (ticket_id, created_at DESC);
+
+-- ===================== SLA alerts =====================
+-- Records that an SLA alert was raised so the 10-minute check never sends it twice.
+-- due_at is part of the key: if a priority change moves the deadline, the new deadline can alert again.
+CREATE TABLE IF NOT EXISTS sla_alerts (
+  ticket_id TEXT NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+  level     TEXT NOT NULL CHECK (level IN ('AT_RISK', 'OVERDUE')),
+  due_at    TIMESTAMPTZ NOT NULL,
+  sent_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (ticket_id, level, due_at)
+);
+
+-- Speeds up the SLA filter / dashboard counts, which only look at open tickets.
+CREATE INDEX IF NOT EXISTS idx_tickets_open_sla ON tickets (created_date, sla_hours)
+  WHERE status NOT IN ('Resolved', 'Closed');
+
 -- ===================== updated_at triggers =====================
 
 CREATE OR REPLACE FUNCTION set_updated_at() RETURNS TRIGGER AS $$

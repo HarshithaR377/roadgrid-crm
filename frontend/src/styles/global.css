@@ -355,3 +355,16 @@ table.data-table tbody tr:last-child td{ border-bottom:none; }
 .row-actions{ display:flex; gap:6px; align-items:center; }
 .page-actions{ margin-left:auto; display:flex; gap:8px; }
 .detail-actions{ display:flex; gap:8px; flex-wrap:wrap; margin-top:16px; }
+
+/* SLA alerts */
+table.data-table tbody tr.row-overdue{ background:var(--red-tint); }
+table.data-table tbody tr.row-overdue td:first-child{ box-shadow:inset 3px 0 0 var(--red); }
+table.data-table tbody tr.row-overdue:hover{ background:#f6d9d7; }
+.chip.chip-danger{ color:var(--red); border-color:#f0c6c4; }
+.chip.chip-danger.active{ background:var(--red); color:#fff; border-color:var(--red); }
+.sla-box-overdue{ border-color:#f0c6c4; background:var(--red-tint); }
+.stat-card-link{ cursor:pointer; }
+.stat-card-link:hover{ box-shadow:var(--shadow-pop); }
+.stat-card-danger{ border-color:#f0c6c4; }
+.stat-card-danger .value{ color:var(--red); }
+.stat-card-warn .value{ color:#B7791F; }

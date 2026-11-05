@@ -2,6 +2,7 @@ import { pool, withTransaction } from '../config/db';
 import { ApiError } from '../utils/ApiError';
 import { SLA_HOURS, TROUBLESHOOTING_STEPS, nextTicketNumber } from '../utils/domain';
 import { fileStorage } from '../storage/fileStorage';
+import { SLA_SQL, computeSla, type SlaFilter } from '../utils/sla';
 import type { ValidatedUpload } from '../middleware/upload';
 import type {
   Ticket, CreateTicketInput, UpdateTicketInput, TicketStatus, Priority,
@@ -16,6 +17,8 @@ export interface TicketFilters {
   engineerId?: string | 'All';
   customerId?: string;
   chargerId?: string;
+  /** SLA state, already validated against SLA_FILTERS by the controller. */
+  sla?: SlaFilter;
 }
 
 async function assembleTicket(id: string): Promise<Ticket> {
@@ -36,6 +39,7 @@ async function assembleTicket(id: string): Promise<Ticket> {
 
   const row = ticketRes.rows[0];
   if (!row) throw ApiError.notFound(`Ticket ${id} not found`);
+  const sla = computeSla({ status: row.status, createdDate: row.created_date, slaHours: row.sla_hours });
 
   const ticket: Ticket = {
     id: row.id,
@@ -50,6 +54,8 @@ async function assembleTicket(id: string): Promise<Ticket> {
     assignedEngineerId: row.assigned_engineer_id,
     createdDate: new Date(row.created_date).toISOString(),
     slaHours: row.sla_hours,
+    slaDueAt: sla.dueAt,
+    slaState: sla.state,
     attachments: attRes.rows.map((a) => ({
       id: a.id,
       name: a.name,
@@ -95,6 +101,8 @@ export async function getTickets(filters: TicketFilters = {}): Promise<Ticket[]>
   if (filters.priority && filters.priority !== 'All') { values.push(filters.priority); clauses.push(`t.priority = $${values.length}`); }
   if (filters.category && filters.category !== 'All') { values.push(filters.category); clauses.push(`t.category = $${values.length}`); }
   if (filters.engineerId && filters.engineerId !== 'All') { values.push(filters.engineerId); clauses.push(`t.assigned_engineer_id = $${values.length}`); }
+  // Fixed SQL fragments chosen by a whitelisted key — user input never reaches the SQL text.
+  if (filters.sla) clauses.push(SLA_SQL[filters.sla]);
   if (filters.query) {
     values.push(`%${filters.query}%`);
     const i = values.length;

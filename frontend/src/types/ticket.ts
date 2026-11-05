@@ -52,6 +52,9 @@ export interface Ticket {
   assignedEngineerId: string | null;
   createdDate: string; // ISO datetime string
   slaHours: number;
+  /** Set by the API (created date + SLA hours). Optional only because the old mock seed data lacks it. */
+  slaDueAt?: string; // ISO datetime string
+  slaState?: SlaState['label'];
   attachments: Attachment[];
   troubleshooting: TroubleshootingStep[];
   comments: TicketComment[];
@@ -81,7 +84,13 @@ export type UpdateTicketInput = Partial<
 >;
 
 export interface SlaState {
-  label: 'On Track' | 'Due Soon' | 'Breached' | 'Met';
-  tone: 'good' | 'warn' | 'bad';
+  /** Same states as the backend (utils/sla.ts). Resolved/Closed tickets are always 'Completed'. */
+  label: 'On Track' | 'At Risk' | 'Overdue' | 'Completed';
+  tone: 'good' | 'warn' | 'bad' | 'done';
   dueAt?: string; // ISO datetime string
+  /** Minutes until the deadline (negative once overdue); absent for completed tickets. */
+  minutesLeft?: number;
 }
+
+/** Values of the `sla` filter, matching GET /tickets?sla=… */
+export type SlaFilter = 'on_track' | 'at_risk' | 'overdue' | 'completed';
