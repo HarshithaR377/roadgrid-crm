@@ -1,0 +1,24 @@
+{
+  "name": "greenrabbit-mobile-e2e",
+  "private": true,
+  "description": "Appium + WebdriverIO end-to-end tests for the GreenRabbit Android app",
+  "type": "module",
+  "scripts": {
+    "test": "wdio run ./wdio.conf.ts",
+    "test:smoke": "wdio run ./wdio.conf.ts --mochaOpts.grep @smoke",
+    "explore": "tsx ./scripts/explore.ts",
+    "login": "tsx ./scripts/login-once.ts"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^26.6.6",
+    "@wdio/cli": "^10.1.0",
+    "@wdio/globals": "^10.1.0",
+    "@wdio/local-runner": "^10.1.0",
+    "@wdio/mocha-framework": "^10.1.0",
+    "@wdio/spec-reporter": "^10.1.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "webdriverio": "^10.1.0"
+  }
+}
