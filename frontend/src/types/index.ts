@@ -6,3 +6,4 @@ export * from './ticket';
 export * from './warranty';
 export * from './serviceHistory';
 export * from './reports';
+export * from './notification';

@@ -45,7 +45,7 @@ export function Sidebar({ collapsed, setCollapsed }: SidebarProps) {
           <NavLink
             key={item.to}
             to={item.to}
-            className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}
+            className={({ isActive }: { isActive: boolean }) => 'nav-item' + (isActive ? ' active' : '')}
             title={item.label}
           >
             <Icon name={item.icon} size={17} />

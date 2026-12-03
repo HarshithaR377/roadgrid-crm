@@ -5,6 +5,7 @@ import { ApiError } from '../utils/ApiError';
 import * as ticketService from '../services/ticketService';
 import { parseSingleUpload } from '../middleware/upload';
 import { SLA_FILTERS } from '../utils/sla';
+import { getTicketNotificationLog } from '../notifications/notificationService';
 
 const SLA_FILTER = z.enum(SLA_FILTERS);
 
@@ -73,6 +74,13 @@ export const list = asyncHandler(async (req: Request, res: Response) => {
 export const getOne = asyncHandler(async (req: Request, res: Response) => {
   await assertAccessible(req, req.params.id);
   res.json(await ticketService.getTicketById(req.params.id));
+});
+
+/** Recent email notification attempts for the ticket (sent, failed or skipped). */
+export const notifications = asyncHandler(async (req: Request, res: Response) => {
+  await assertAccessible(req, req.params.id);
+  if (req.user?.role !== 'ENGINEER') await ticketService.getTicketById(req.params.id); // 404 if missing
+  res.json(await getTicketNotificationLog(req.params.id));
 });
 
 export const create = asyncHandler(async (req: Request, res: Response) => {

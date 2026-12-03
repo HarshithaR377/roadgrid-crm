@@ -13,6 +13,7 @@ import { SlaBox } from '@/components/tickets/SlaBox';
 import { TicketTimeline } from '@/components/tickets/TicketTimeline';
 import { TroubleshootingPanel } from '@/components/tickets/TroubleshootingPanel';
 import { CommunicationPanel } from '@/components/tickets/CommunicationPanel';
+import { NotificationLogPanel } from '@/components/tickets/NotificationLogPanel';
 import type { Ticket } from '@/types/ticket';
 import type { CommunicationChannel, EscalationLevel, Priority, TicketStatus, TroubleshootResult } from '@/types/common';
 import { ESCALATION_LEVELS, PRIORITIES, TICKET_STATUSES } from '@/types/common';
@@ -38,7 +39,7 @@ import { canEditTicketDetails, errorMessage as errorText, isAdmin } from '@/util
 import { EditTicketModal } from '@/components/tickets/EditTicketModal';
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal';
 
-type TabKey = 'history' | 'troubleshooting' | 'communication';
+type TabKey = 'history' | 'troubleshooting' | 'communication' | 'notifications';
 type ModalKey = 'assign' | 'priority' | 'status' | 'comment' | 'attach' | 'escalate' | 'resolve' | 'close' | 'edit' | 'delete' | null;
 
 interface ActionDef {
@@ -331,9 +332,9 @@ export function TicketDetailPage() {
       <div className="grid" style={{ gridTemplateColumns: '1fr 300px', alignItems: 'start' }}>
         <div>
           <div className="tabs">
-            {(['history', 'troubleshooting', 'communication'] as TabKey[]).map((t) => (
+            {(['history', 'troubleshooting', 'communication', 'notifications'] as TabKey[]).map((t) => (
               <div key={t} className={'tab' + (tab === t ? ' active' : '')} onClick={() => setTab(t)}>
-                {{ history: 'Timeline', troubleshooting: 'Troubleshooting', communication: 'Communication' }[t]}
+                {{ history: 'Timeline', troubleshooting: 'Troubleshooting', communication: 'Communication', notifications: 'Notifications' }[t]}
               </div>
             ))}
           </div>
@@ -350,6 +351,8 @@ export function TicketDetailPage() {
           )}
 
           {tab === 'communication' && <CommunicationPanel ticket={ticket} onSend={handleSendCommunication} />}
+
+          {tab === 'notifications' && <NotificationLogPanel ticket={ticket} />}
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

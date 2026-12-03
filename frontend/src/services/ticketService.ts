@@ -2,6 +2,7 @@ import type {
   CommunicationChannel,
   CreateTicketInput,
   EscalationLevel,
+  NotificationLogEntry,
   Priority,
   Ticket,
   TicketStatus,
@@ -41,6 +42,11 @@ export async function getTickets(filters: TicketFilters = {}): Promise<Ticket[]>
 
 export async function getTicketById(id: string): Promise<Ticket> {
   return get<Ticket>(`/tickets/${encodeURIComponent(id)}`);
+}
+
+/** Recent email notifications for the ticket (sent, failed or skipped), newest first. */
+export async function getTicketNotifications(id: string): Promise<NotificationLogEntry[]> {
+  return get<NotificationLogEntry[]>(`/tickets/${encodeURIComponent(id)}/notifications`);
 }
 
 // ===================== Writes =====================

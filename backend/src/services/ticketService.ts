@@ -4,6 +4,7 @@ import { SLA_HOURS, TROUBLESHOOTING_STEPS, nextTicketNumber } from '../utils/dom
 import { fileStorage } from '../storage/fileStorage';
 import { SLA_SQL, computeSla, type SlaFilter } from '../utils/sla';
 import type { ValidatedUpload } from '../middleware/upload';
+import { queueTicketNotification } from '../notifications/ticketNotifications';
 import type {
   Ticket, CreateTicketInput, UpdateTicketInput, TicketStatus, Priority,
   CommunicationChannel, EscalationLevel, TroubleshootResult,
@@ -151,6 +152,7 @@ export async function createTicket(input: CreateTicketInput): Promise<Ticket> {
     await pushTimeline(client, id, `Ticket ${id} automatically created.`, 'System');
   });
 
+  queueTicketNotification('created', id, 'New');
   return assembleTicket(id);
 }
 
@@ -174,14 +176,18 @@ export async function updateTicket(id: string, patch: UpdateTicketInput, actor =
     values.push(SLA_HOURS[patch.priority]);
     sets.push(`sla_hours = $${values.length}`);
   }
+  let becameResolved = false;
   if (sets.length) {
     values.push(id);
     const detailsEdited = ['description', 'category', 'subCategory', 'source'].some((k) => (patch as any)[k] !== undefined);
     await withTransaction(async (client) => {
+      const before = await client.query(`SELECT status FROM tickets WHERE id = $1 FOR UPDATE`, [id]);
       await client.query(`UPDATE tickets SET ${sets.join(', ')} WHERE id = $${values.length}`, values);
       if (detailsEdited) await pushTimeline(client, id, 'Ticket details edited.', actor);
+      becameResolved = patch.status === 'Resolved' && before.rows[0]?.status !== 'Resolved';
     });
   }
+  if (becameResolved) queueTicketNotification('resolved', id, 'Resolved');
   return assembleTicket(id);
 }
 
@@ -204,11 +210,14 @@ export async function deleteTicket(id: string): Promise<void> {
 }
 
 export async function changeTicketStatus(id: string, status: TicketStatus): Promise<Ticket> {
-  await withTransaction(async (client) => {
-    const { rowCount } = await client.query(`UPDATE tickets SET status = $1 WHERE id = $2`, [status, id]);
-    if (!rowCount) throw ApiError.notFound(`Ticket ${id} not found`);
+  const previous = await withTransaction(async (client) => {
+    const before = await client.query(`SELECT status FROM tickets WHERE id = $1 FOR UPDATE`, [id]);
+    if (!before.rows[0]) throw ApiError.notFound(`Ticket ${id} not found`);
+    await client.query(`UPDATE tickets SET status = $1 WHERE id = $2`, [status, id]);
     await pushTimeline(client, id, `Status changed to ${status}.`);
+    return before.rows[0].status as TicketStatus;
   });
+  if (status === 'Resolved' && previous !== 'Resolved') queueTicketNotification('resolved', id, 'Resolved');
   return assembleTicket(id);
 }
 
@@ -225,7 +234,7 @@ export async function changeTicketPriority(id: string, priority: Priority): Prom
 }
 
 export async function assignEngineer(ticketId: string, engineerId: string, assignedBy?: string): Promise<Ticket> {
-  await withTransaction(async (client) => {
+  const statusAfter = await withTransaction(async (client) => {
     const engRes = await client.query(`SELECT id, name FROM engineers WHERE id = $1`, [engineerId]);
     if (!engRes.rows[0]) throw ApiError.notFound(`Engineer ${engineerId} not found`);
     const engineer = engRes.rows[0];
@@ -241,7 +250,9 @@ export async function assignEngineer(ticketId: string, engineerId: string, assig
       `INSERT INTO ticket_communications (ticket_id, channel, message) VALUES ($1,'SMS',$2)`,
       [ticketId, `Your RoadGrid support ticket ${ticketId} has been assigned to our service engineer. Current status: ${newStatus}.`],
     );
+    return newStatus as string;
   });
+  queueTicketNotification('assigned', ticketId, statusAfter);
   return assembleTicket(ticketId);
 }
 
@@ -362,7 +373,8 @@ export async function escalateTicket(
 }
 
 export async function resolveTicket(ticketId: string): Promise<Ticket> {
-  await withTransaction(async (client) => {
+  const wasResolved = await withTransaction(async (client) => {
+    const before = await client.query(`SELECT status FROM tickets WHERE id = $1 FOR UPDATE`, [ticketId]);
     const t = await client.query(
       `UPDATE tickets SET status = 'Resolved' WHERE id = $1 RETURNING assigned_engineer_id, root_cause, action_taken`,
       [ticketId],
@@ -392,7 +404,9 @@ export async function resolveTicket(ticketId: string): Promise<Ticket> {
        VALUES ($1,$2,$3,$4,$5,$6,$7,now())`,
       [ticketId, d.customer_id, d.charger_id, d.category, d.assigned_engineer_id, d.diagnosis, d.action_taken],
     );
+    return before.rows[0]?.status === 'Resolved';
   });
+  if (!wasResolved) queueTicketNotification('resolved', ticketId, 'Resolved');
   return assembleTicket(ticketId);
 }
 

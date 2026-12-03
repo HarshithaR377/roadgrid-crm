@@ -2,7 +2,12 @@ import { pool } from '../config/db';
 import type { NotificationChannel, OutgoingMessage } from './channel';
 import { emailChannel } from './emailChannel';
 
-export type NotificationType = 'SLA_AT_RISK' | 'SLA_OVERDUE';
+export type NotificationType =
+  | 'SLA_AT_RISK'
+  | 'SLA_OVERDUE'
+  | 'TICKET_CREATED'
+  | 'TICKET_ASSIGNED'
+  | 'TICKET_RESOLVED';
 
 export interface Recipient {
   /** Email address, or a description such as "engineer (no email on file)" when there is none. */
@@ -56,4 +61,32 @@ export async function notify(params: {
 
 export function isChannelConfigured(name: 'email' = 'email'): boolean {
   return channels[name].isConfigured();
+}
+
+export interface NotificationLogEntry {
+  id: string;
+  channel: string;
+  recipient: string;
+  type: NotificationType;
+  status: 'SENT' | 'FAILED' | 'SKIPPED';
+  error: string | null;
+  createdAt: string;
+}
+
+/** Most recent notification attempts for one ticket, newest first. */
+export async function getTicketNotificationLog(ticketId: string, limit = 50): Promise<NotificationLogEntry[]> {
+  const { rows } = await pool.query(
+    `SELECT id::text AS id, channel, recipient, type, status, error, created_at
+     FROM notification_log WHERE ticket_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2`,
+    [ticketId, limit],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    channel: r.channel,
+    recipient: r.recipient,
+    type: r.type,
+    status: r.status,
+    error: r.error,
+    createdAt: new Date(r.created_at).toISOString(),
+  }));
 }

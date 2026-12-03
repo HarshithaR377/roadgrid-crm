@@ -7,6 +7,8 @@ const router = Router();
 // Every authenticated role can read tickets (engineers are auto-scoped to their own in the controller).
 router.get('/', ticketController.list);
 router.get('/:id', ticketController.getOne);
+// Email notification log for the ticket (same access rule as reading the ticket).
+router.get('/:id/notifications', ticketController.notifications);
 
 // Raising a new complaint / ticket is a support-desk action.
 router.post('/', requireRole('ADMIN', 'SUPPORT_AGENT'), ticketController.create);
