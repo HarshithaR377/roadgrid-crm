@@ -45,6 +45,17 @@ export interface ChargerFilters {
 
 /** Filtered, sorted page of chargers. `q` matches serial, model, location, address or customer name. */
 export async function getChargersPage(filters: ChargerFilters, list: ListQuery): Promise<Paged<Charger>> {
+  const { where, values } = chargerWhere(filters);
+  const from = `FROM chargers ch LEFT JOIN customers c ON c.id = ch.customer_id ${where}`;
+  const [count, rows] = await Promise.all([
+    pool.query(`SELECT count(*)::int AS n ${from}`, values),
+    pool.query(`SELECT ch.* ${from} ORDER BY ${list.orderSql} ${list.limitSql}`, values),
+  ]);
+  return paged(rows.rows.map(mapRow), count.rows[0].n, list);
+}
+
+/** WHERE clause for the charger list filters; expects `chargers ch` joined with `customers c`. Also used by exports. */
+export function chargerWhere(filters: ChargerFilters): { where: string; values: any[] } {
   const clauses: string[] = [];
   const values: any[] = [];
   if (filters.customerId) { values.push(filters.customerId); clauses.push(`ch.customer_id = $${values.length}`); }
@@ -55,12 +66,7 @@ export async function getChargersPage(filters: ChargerFilters, list: ListQuery):
     const i = values.length;
     clauses.push(`(ch.id ILIKE $${i} OR ch.model ILIKE $${i} OR ch.location ILIKE $${i} OR COALESCE(ch.address,'') ILIKE $${i} OR c.name ILIKE $${i})`);
   }
-  const from = `FROM chargers ch LEFT JOIN customers c ON c.id = ch.customer_id ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}`;
-  const [count, rows] = await Promise.all([
-    pool.query(`SELECT count(*)::int AS n ${from}`, values),
-    pool.query(`SELECT ch.* ${from} ORDER BY ${list.orderSql} ${list.limitSql}`, values),
-  ]);
-  return paged(rows.rows.map(mapRow), count.rows[0].n, list);
+  return { where: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', values };
 }
 
 export async function getChargerById(id: string): Promise<Charger> {

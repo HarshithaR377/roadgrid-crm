@@ -23,6 +23,11 @@ export function canViewAudit(role: UserRole | undefined): boolean {
   return role === 'ADMIN' || role === 'MANAGER';
 }
 
+/** Download CSV / Excel exports (the /export endpoints). */
+export function canExport(role: UserRole | undefined): boolean {
+  return role === 'ADMIN' || role === 'MANAGER' || role === 'SUPPORT_AGENT';
+}
+
 /** Turns any thrown value into a message for a toast. */
 export function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;

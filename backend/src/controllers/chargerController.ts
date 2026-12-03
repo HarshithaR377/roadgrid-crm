@@ -4,6 +4,8 @@ import { asyncHandler } from '../middleware/errorHandler';
 import { ApiError } from '../utils/ApiError';
 import * as chargerService from '../services/chargerService';
 import { parseListQuery } from '../utils/listQuery';
+import { parseFormat, sendExport } from '../utils/exportWriter';
+import * as exportService from '../services/exportService';
 import { actorFrom, audited } from '../services/auditService';
 
 const isoDate = z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Must be a valid date');
@@ -42,11 +44,24 @@ const filterSchema = z.object({
   customerId: z.string().max(40).optional(),
 });
 
-export const list = asyncHandler(async (req: Request, res: Response) => {
+function chargerFiltersFrom(req: Request): chargerService.ChargerFilters {
   const filters = filterSchema.safeParse({ q: req.query.q, status: req.query.status, customerId: req.query.customerId });
   if (!filters.success) throw ApiError.badRequest('Invalid charger filters', filters.error.flatten());
+  return filters.data;
+}
+
+export const list = asyncHandler(async (req: Request, res: Response) => {
+  const filters = chargerFiltersFrom(req);
   const listQuery = parseListQuery(req.query, chargerService.CHARGER_SORTS, chargerService.CHARGER_SORT_DEFAULTS);
-  res.json(await chargerService.getChargersPage(filters.data, listQuery));
+  res.json(await chargerService.getChargersPage(filters, listQuery));
+});
+
+/** GET /chargers/export?format=csv|xlsx */
+export const exportList = asyncHandler(async (req: Request, res: Response) => {
+  const format = parseFormat(req.query.format);
+  const filters = chargerFiltersFrom(req);
+  const listQuery = parseListQuery(req.query, chargerService.CHARGER_SORTS, chargerService.CHARGER_SORT_DEFAULTS);
+  await sendExport(res, format, 'chargers', [exportService.chargerExport(filters, listQuery)]);
 });
 
 export const getOne = asyncHandler(async (req: Request, res: Response) => {

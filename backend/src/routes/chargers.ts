@@ -6,6 +6,7 @@ const router = Router();
 const canWrite = requireRole('ADMIN', 'SUPPORT_AGENT');
 
 router.get('/', chargerController.list);
+router.get('/export', requireRole('ADMIN', 'MANAGER', 'SUPPORT_AGENT'), chargerController.exportList);
 router.get('/:id', chargerController.getOne);
 router.post('/', canWrite, chargerController.create);
 router.put('/:id', canWrite, chargerController.update);

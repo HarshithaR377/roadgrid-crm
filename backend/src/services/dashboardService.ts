@@ -110,7 +110,7 @@ export async function getReportsBundle(): Promise<ReportsBundle> {
          FROM tickets t
          LEFT JOIN chargers ch ON ch.id = t.charger_id
          LEFT JOIN customers cu ON cu.id = t.customer_id
-         GROUP BY location`,
+         GROUP BY COALESCE(ch.location, cu.location)`,
       ),
       pool.query(
         `SELECT ch.model AS model, count(*)::int AS n

@@ -12,6 +12,7 @@ import { canEditRecords } from '@/utils/permissions';
 import { CustomerFormModal } from '@/components/forms/CustomerFormModal';
 import { getCustomersPage } from '@/services/customerService';
 import { usePagedFetch, useListState } from '@/hooks/useListState';
+import { ExportMenu } from '@/components/common/ExportMenu';
 
 export function CustomersPage() {
   const { dataVersion } = useCrmData();
@@ -76,13 +77,14 @@ export function CustomersPage() {
         </div>
         <span style={{ color: 'var(--ink-faint)', fontSize: 12.5 }}>{result ? `${result.total} customers` : ''}</span>
         {error && <span style={{ color: 'var(--red)', fontSize: 12.5 }}>Could not load customers: {error}</span>}
-        {canEditRecords(user?.role) && (
-          <div className="page-actions">
+        <div className="page-actions">
+          <ExportMenu resource="customers" params={{ q: list.q, sortBy: list.sortBy, sortDir: list.sortDir }} />
+          {canEditRecords(user?.role) && (
             <button className="btn btn-primary btn-sm" onClick={() => setAdding(true)}>
               <Icon name="plus" size={14} /> Add Customer
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
       <div className="card">
         <DataTable

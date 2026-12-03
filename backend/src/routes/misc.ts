@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import * as misc from '../controllers/miscControllers';
+import { requireRole } from '../middleware/auth';
 
 export const warrantyRouter = Router();
 warrantyRouter.get('/', misc.getWarranty);
@@ -15,3 +16,4 @@ dashboardRouter.get('/tickets-over-time', misc.getTicketsOverTime);
 
 export const reportsRouter = Router();
 reportsRouter.get('/', misc.getReportsBundle);
+reportsRouter.get('/export', requireRole('ADMIN', 'MANAGER', 'SUPPORT_AGENT'), misc.exportReports);

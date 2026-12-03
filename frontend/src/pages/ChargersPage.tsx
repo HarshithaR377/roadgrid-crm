@@ -21,6 +21,7 @@ import { AuditHistory } from '@/components/common/AuditHistory';
 import { DataTable, type DataTableColumn } from '@/components/common/DataTable';
 import { Pagination } from '@/components/common/Pagination';
 import { usePagedFetch, useListState } from '@/hooks/useListState';
+import { ExportMenu } from '@/components/common/ExportMenu';
 
 const STATUS_FILTER_KEYS = ['status'] as const;
 
@@ -126,6 +127,7 @@ export function ChargersPage() {
         </div>
         <span style={{ color: 'var(--ink-faint)', fontSize: 12.5, marginLeft: 'auto' }}>{result ? `${result.total} chargers` : ''}</span>
         {error && <span style={{ color: 'var(--red)', fontSize: 12.5 }}>Could not load chargers: {error}</span>}
+        <ExportMenu resource="chargers" params={{ q: list.q, status: statusFilter, sortBy: list.sortBy, sortDir: list.sortDir }} />
         {canEdit && (
           <button className="btn btn-primary btn-sm" onClick={() => setModal('add')}>
             <Icon name="plus" size={14} /> Register Charger

@@ -4,6 +4,8 @@ import { asyncHandler } from '../middleware/errorHandler';
 import { ApiError } from '../utils/ApiError';
 import * as customerService from '../services/customerService';
 import { parseListQuery } from '../utils/listQuery';
+import { parseFormat, sendExport } from '../utils/exportWriter';
+import * as exportService from '../services/exportService';
 import { actorFrom, audited } from '../services/auditService';
 
 const createSchema = z.object({
@@ -22,11 +24,24 @@ const createSchema = z.object({
 // The customer id is generated on create and can't be changed afterwards.
 const updateSchema = createSchema.omit({ id: true }).partial();
 
-export const list = asyncHandler(async (req: Request, res: Response) => {
+function customerFiltersFrom(req: Request): { q?: string } {
   const q = z.string().max(200).optional().safeParse(req.query.q);
   if (!q.success) throw ApiError.badRequest('q must be a string of at most 200 characters');
+  return { q: q.data };
+}
+
+export const list = asyncHandler(async (req: Request, res: Response) => {
+  const filters = customerFiltersFrom(req);
   const listQuery = parseListQuery(req.query, customerService.CUSTOMER_SORTS, customerService.CUSTOMER_SORT_DEFAULTS);
-  res.json(await customerService.getCustomersPage({ q: q.data }, listQuery));
+  res.json(await customerService.getCustomersPage(filters, listQuery));
+});
+
+/** GET /customers/export?format=csv|xlsx */
+export const exportList = asyncHandler(async (req: Request, res: Response) => {
+  const format = parseFormat(req.query.format);
+  const filters = customerFiltersFrom(req);
+  const listQuery = parseListQuery(req.query, customerService.CUSTOMER_SORTS, customerService.CUSTOMER_SORT_DEFAULTS);
+  await sendExport(res, format, 'customers', [exportService.customerExport(filters, listQuery)]);
 });
 
 export const getOne = asyncHandler(async (req: Request, res: Response) => {

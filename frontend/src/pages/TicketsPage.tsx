@@ -12,6 +12,7 @@ import { fmtDate } from '@/utils/date';
 import { SLA_FILTER_LABELS, priorityTone, slaBadgeTone, slaStatus, statusTone } from '@/utils/ticketHelpers';
 import { getTicketsPage, type TicketFilters } from '@/services/ticketService';
 import { usePagedFetch, useListState } from '@/hooks/useListState';
+import { ExportMenu } from '@/components/common/ExportMenu';
 
 const SLA_FILTER_KEYS = Object.keys(SLA_FILTER_LABELS) as SlaFilter[];
 // All filters live in the URL (?status=…&sla=overdue…) — the dashboard cards link straight to ?sla=….
@@ -155,7 +156,13 @@ export function TicketsPage() {
           <Icon name="alert" size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
           Overdue ({overdueCount})
         </div>
-        <button className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={() => openRaiseTicket(null)}>
+        <div style={{ marginLeft: 'auto' }}>
+          <ExportMenu
+            resource="tickets"
+            params={{ q: list.q, status: f.status, priority: f.priority, category: f.category, engineerId: f.engineerId, sla: slaF, sortBy: list.sortBy, sortDir: list.sortDir }}
+          />
+        </div>
+        <button className="btn btn-primary" onClick={() => openRaiseTicket(null)}>
           <Icon name="plus" size={15} /> Raise New Complaint
         </button>
       </div>

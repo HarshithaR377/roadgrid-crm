@@ -388,3 +388,10 @@ table.data-table th.sorted .sort-arrow{ opacity:1; }
 .audit-changes { font-size: 12.5px; line-height: 1.6; word-break: break-word; }
 .audit-field { color: var(--ink-faint, #6b7280); }
 .audit-from { text-decoration: line-through; color: var(--ink-faint, #6b7280); }
+
+/* ---------- Export menu (Phase 7) ---------- */
+.export-menu { position: relative; display: inline-block; }
+.export-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 150px; background: var(--surface, #fff);
+  border: 1px solid var(--line, #e5e7eb); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 4px; display: flex; flex-direction: column; }
+.export-pop button { background: none; border: 0; text-align: left; padding: 8px 10px; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; color: inherit; }
+.export-pop button:hover { background: var(--bg-soft, #f3f4f6); }

@@ -106,7 +106,8 @@ export const TICKET_SORTS: Record<string, string> = {
 };
 export const TICKET_SORT_DEFAULTS = { sortBy: 'createdDate', sortDir: 'desc' as const, tieBreaker: 't.id' };
 
-function ticketWhere(filters: TicketFilters): { where: string; values: any[] } {
+/** WHERE clause for the ticket list filters; expects `tickets t` joined with `customers c`. Also used by exports. */
+export function ticketWhere(filters: TicketFilters): { where: string; values: any[] } {
   const clauses: string[] = [];
   const values: any[] = [];
 

@@ -7,6 +7,8 @@ import { parseSingleUpload } from '../middleware/upload';
 import { SLA_FILTERS } from '../utils/sla';
 import { getTicketNotificationLog } from '../notifications/notificationService';
 import { parseListQuery } from '../utils/listQuery';
+import { parseFormat, sendExport } from '../utils/exportWriter';
+import * as exportService from '../services/exportService';
 import { actorFrom, audited } from '../services/auditService';
 
 const SLA_FILTER = z.enum(SLA_FILTERS);
@@ -53,7 +55,8 @@ export async function assertAccessible(req: Request, ticketId: string) {
   }
 }
 
-export const list = asyncHandler(async (req: Request, res: Response) => {
+/** List filters from the query string (shared by the list and the export). */
+function ticketFiltersFrom(req: Request): ticketService.TicketFilters {
   const filters: ticketService.TicketFilters = {
     query: typeof req.query.q === 'string' ? req.query.q : undefined,
     status: req.query.status as any,
@@ -70,8 +73,21 @@ export const list = asyncHandler(async (req: Request, res: Response) => {
   }
   // Engineers only ever see their own assigned tickets, regardless of query params.
   if (req.user?.role === 'ENGINEER') filters.engineerId = req.user.engineerId ?? '__none__';
+  return filters;
+}
+
+export const list = asyncHandler(async (req: Request, res: Response) => {
+  const filters = ticketFiltersFrom(req);
   const listQuery = parseListQuery(req.query, ticketService.TICKET_SORTS, ticketService.TICKET_SORT_DEFAULTS);
   res.json(await ticketService.getTicketsPage(filters, listQuery));
+});
+
+/** GET /tickets/export?format=csv|xlsx — every ticket matching the list filters, in the list's sort order. */
+export const exportList = asyncHandler(async (req: Request, res: Response) => {
+  const format = parseFormat(req.query.format);
+  const filters = ticketFiltersFrom(req);
+  const listQuery = parseListQuery(req.query, ticketService.TICKET_SORTS, ticketService.TICKET_SORT_DEFAULTS);
+  await sendExport(res, format, 'tickets', [exportService.ticketExport(filters, listQuery)]);
 });
 
 export const getOne = asyncHandler(async (req: Request, res: Response) => {

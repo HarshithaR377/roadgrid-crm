@@ -1,3 +1,4 @@
+import { ExportMenu } from '@/components/common/ExportMenu';
 import React, { useEffect, useState } from 'react';
 import { useCrmData } from '@/context/CrmDataContext';
 import { getReportsBundle, type ReportsBundle } from '@/services/reportService';
@@ -27,6 +28,12 @@ export function ReportsPage() {
 
   return (
     <div>
+      <div className="toolbar">
+        <span className="cell-sub">Download every report below as CSV or as an Excel workbook (one sheet per report).</span>
+        <div style={{ marginLeft: 'auto' }}>
+          <ExportMenu resource="reports" />
+        </div>
+      </div>
       <div className="grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
         <div className="card card-pad">
           <div className="panel-title">Complaints by Category</div>

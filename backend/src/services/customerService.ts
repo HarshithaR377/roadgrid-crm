@@ -61,20 +61,30 @@ export const CUSTOMER_SORTS: Record<string, string> = {
 };
 export const CUSTOMER_SORT_DEFAULTS = { sortBy: 'name', sortDir: 'asc' as const, tieBreaker: 'c.id' };
 
+/** WHERE clause for the customer search; expects `customers c`. Also used by exports. */
+export function customerWhere(filters: { q?: string }): { where: string; values: any[] } {
+  const q = filters.q?.trim();
+  if (!q) return { where: '', values: [] };
+  return {
+    where: `WHERE (c.name ILIKE $1 OR c.company ILIKE $1 OR c.location ILIKE $1 OR c.phone ILIKE $1 OR c.email ILIKE $1 OR c.id ILIKE $1)`,
+    values: [`%${q}%`],
+  };
+}
+
 /** Filtered, sorted page of customers. `q` matches name, company, location, phone, email or id. */
 export async function getCustomersPage(filters: { q?: string }, list: ListQuery): Promise<Paged<Customer>> {
-  const values: any[] = [];
-  let where = '';
-  const q = filters.q?.trim();
-  if (q) {
-    values.push(`%${q}%`);
-    where = `WHERE (c.name ILIKE $1 OR c.company ILIKE $1 OR c.location ILIKE $1 OR c.phone ILIKE $1 OR c.email ILIKE $1 OR c.id ILIKE $1)`;
-  }
+  const { where, values } = customerWhere(filters);
   const [count, rows] = await Promise.all([
     pool.query(`SELECT count(*)::int AS n FROM customers c ${where}`, values),
     pool.query(`${CUSTOMER_SELECT} ${where} ORDER BY ${list.orderSql} ${list.limitSql}`, values),
   ]);
   return paged(rows.rows.map(mapRow), count.rows[0].n, list);
+}
+
+/** Rows of the customer list query (with derived fields), for exports. */
+export async function getCustomerRows(where: string, values: any[], orderSql: string, limitSql: string): Promise<Customer[]> {
+  const { rows } = await pool.query(`${CUSTOMER_SELECT} ${where} ORDER BY ${orderSql} ${limitSql}`, values);
+  return rows.map(mapRow);
 }
 
 export async function getCustomerById(id: string): Promise<Customer> {
