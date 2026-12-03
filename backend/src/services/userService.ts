@@ -126,7 +126,10 @@ export async function updateUser(id: string, patch: UpdateUserInput, actorId: st
     const engineerId = patch.engineerId !== undefined ? patch.engineerId : current.engineerId;
     set('engineer_id', await resolveEngineerLink(role, engineerId, id));
   }
-  if (patch.password !== undefined) set('password_hash', await bcrypt.hash(patch.password, 10));
+  if (patch.password !== undefined) {
+    set('password_hash', await bcrypt.hash(patch.password, 10));
+    sets.push('password_changed_at = now()');
+  }
   if (patch.isActive !== undefined) set('is_active', patch.isActive);
 
   if (sets.length) {

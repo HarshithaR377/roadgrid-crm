@@ -10,6 +10,11 @@ dotenv.config();
 
 const app = express();
 
+// Behind a reverse proxy (Nginx, a load balancer), set TRUST_PROXY so rate limits see the real client IP.
+if (process.env.TRUST_PROXY) {
+  const v = process.env.TRUST_PROXY;
+  app.set('trust proxy', v === 'true' ? true : /^\d+$/.test(v) ? Number(v) : v);
+}
 app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN?.split(',') ?? 'http://localhost:5173', credentials: true }));
 app.use(express.json());

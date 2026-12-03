@@ -8,6 +8,7 @@ import { priorityTone } from '@/utils/ticketHelpers';
 import { useAuth } from '@/context/AuthContext';
 import { isAdmin } from '@/utils/permissions';
 import { UserManagement } from '@/components/settings/UserManagement';
+import { ChangePasswordCard } from '@/components/settings/ChangePasswordCard';
 
 export function SettingsPage() {
   const { engineers } = useCrmData();
@@ -15,6 +16,8 @@ export function SettingsPage() {
 
   return (
     <div>
+      <ChangePasswordCard />
+
       {isAdmin(user?.role) && <UserManagement />}
 
       <div className="section-head">

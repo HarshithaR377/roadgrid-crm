@@ -16,17 +16,21 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction) {
     return next(ApiError.unauthorized('Missing or malformed Authorization header'));
   }
   const token = header.slice('Bearer '.length);
-  let payload: AuthUser;
+  let payload: AuthUser & { iat?: number };
   try {
-    payload = jwt.verify(token, JWT_SECRET) as AuthUser;
+    payload = jwt.verify(token, JWT_SECRET) as AuthUser & { iat?: number };
   } catch {
     return next(ApiError.unauthorized('Invalid or expired token'));
   }
   pool
-    .query(`SELECT id, name, email, role, engineer_id, is_active FROM users WHERE id = $1`, [payload.id])
+    .query(`SELECT id, name, email, role, engineer_id, is_active, password_changed_at FROM users WHERE id = $1`, [payload.id])
     .then(({ rows }) => {
       const row = rows[0];
       if (!row || !row.is_active) return next(ApiError.unauthorized('This account is no longer active'));
+      // Tokens issued before the last password change are no longer valid (signs out other sessions).
+      if (row.password_changed_at && payload.iat && payload.iat < Math.floor(new Date(row.password_changed_at).getTime() / 1000)) {
+        return next(ApiError.unauthorized('Your password was changed. Please sign in again.'));
+      }
       req.user = { id: row.id, name: row.name, email: row.email, role: row.role, engineerId: row.engineer_id };
       next();
     })

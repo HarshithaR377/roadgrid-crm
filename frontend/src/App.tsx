@@ -18,12 +18,22 @@ import { ServiceHistoryPage } from '@/pages/ServiceHistoryPage';
 import { ReportsPage } from '@/pages/ReportsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { AuditLogPage } from '@/pages/AuditLogPage';
+import { ForgotPasswordPage, ResetPasswordPage } from '@/pages/PasswordResetPages';
 
 function AuthenticatedApp() {
   const { user, loading } = useAuth();
 
   if (loading) return null;
-  if (!user) return <LoginPage />;
+  if (!user) {
+    // Signed-out screens: the reset link in the email opens #/reset-password?token=…
+    return (
+      <Routes>
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="*" element={<LoginPage />} />
+      </Routes>
+    );
+  }
 
   return (
     <CrmDataProvider>

@@ -198,3 +198,21 @@ export function slaAlertEmail(d: SlaAlertDetails, recipientName: string): { subj
 
   return { subject, text, html };
 }
+
+/** Password reset email. The link carries the one-time token; it is never logged. */
+export function passwordResetEmail(recipientName: string, link: string, ttlMinutes: number): { subject: string; text: string; html: string } {
+  const subject = 'Reset your RoadGrid CRM password';
+  const intro = `We received a request to reset the password for your RoadGrid CRM account. The link below works once and expires in ${ttlMinutes} minutes. If you did not ask for this, you can ignore this email — your password stays the same.`;
+  const text = [`Hi ${recipientName},`, '', intro, '', `Reset your password: ${link}`].join('\n');
+  const html = emailLayout({
+    accent: '#0B3B36',
+    eyebrow: 'Account security',
+    title: 'Password reset',
+    greeting: recipientName,
+    intro,
+    rows: [['Link valid for', `${ttlMinutes} minutes`]],
+    link,
+    button: 'Reset password',
+  });
+  return { subject, text, html };
+}

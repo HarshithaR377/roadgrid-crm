@@ -7,7 +7,8 @@ export type NotificationType =
   | 'SLA_OVERDUE'
   | 'TICKET_CREATED'
   | 'TICKET_ASSIGNED'
-  | 'TICKET_RESOLVED';
+  | 'TICKET_RESOLVED'
+  | 'PASSWORD_RESET';
 
 export interface Recipient {
   /** Email address, or a description such as "engineer (no email on file)" when there is none. */

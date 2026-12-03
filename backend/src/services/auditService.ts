@@ -46,7 +46,7 @@ const TABLES: Record<AuditEntity, string> = {
 };
 
 /** Columns that are never written to the audit log (secrets) or that change on every write (noise). */
-const OMIT = new Set(['created_at', 'updated_at', 'password_hash']);
+const OMIT = new Set(['created_at', 'updated_at', 'password_hash', 'password_changed_at']);
 
 type Row = Record<string, unknown>;
 

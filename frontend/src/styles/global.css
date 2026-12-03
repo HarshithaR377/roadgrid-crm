@@ -395,3 +395,8 @@ table.data-table th.sorted .sort-arrow{ opacity:1; }
   border: 1px solid var(--line, #e5e7eb); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 4px; display: flex; flex-direction: column; }
 .export-pop button { background: none; border: 0; text-align: left; padding: 8px 10px; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; color: inherit; }
 .export-pop button:hover { background: var(--bg-soft, #f3f4f6); }
+
+/* ---------- Change password (Phase 8) ---------- */
+.change-password { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; align-items: start; margin-bottom: 18px; }
+.change-password > div:last-child { grid-column: 1 / -1; }
+@media (max-width: 900px) { .change-password { grid-template-columns: 1fr; } }

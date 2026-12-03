@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 
 export function LoginPage() {
@@ -57,6 +58,11 @@ export function LoginPage() {
         <button type="submit" className="btn btn-primary" disabled={submitting} style={{ width: '100%' }}>
           {submitting ? 'Signing in…' : 'Sign in'}
         </button>
+        <div style={{ textAlign: 'center', marginTop: 12, fontSize: 13 }}>
+          <Link to="/forgot-password" className="cell-link">
+            Forgot password?
+          </Link>
+        </div>
       </form>
     </div>
   );
