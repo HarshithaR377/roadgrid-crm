@@ -334,3 +334,14 @@ BEGIN
     );
   END LOOP;
 END $$;
+
+-- ===================== Phase 4: list pagination / sorting indexes =====================
+-- Filter + default-sort combinations used by GET /tickets, /customers and /chargers.
+CREATE INDEX IF NOT EXISTS idx_tickets_status_created ON tickets (status, created_date DESC);
+CREATE INDEX IF NOT EXISTS idx_tickets_engineer_created ON tickets (assigned_engineer_id, created_date DESC);
+CREATE INDEX IF NOT EXISTS idx_tickets_customer_created ON tickets (customer_id, created_date DESC);
+CREATE INDEX IF NOT EXISTS idx_customers_name_sort ON customers (name, id);
+CREATE INDEX IF NOT EXISTS idx_customers_company ON customers (company);
+CREATE INDEX IF NOT EXISTS idx_chargers_install_date ON chargers (install_date);
+CREATE INDEX IF NOT EXISTS idx_chargers_last_maintenance ON chargers (last_maintenance);
+CREATE INDEX IF NOT EXISTS idx_chargers_replaced_from ON chargers (replaced_from_serial) WHERE replaced_from_serial IS NOT NULL;

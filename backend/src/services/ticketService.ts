@@ -5,6 +5,7 @@ import { fileStorage } from '../storage/fileStorage';
 import { SLA_SQL, computeSla, type SlaFilter } from '../utils/sla';
 import type { ValidatedUpload } from '../middleware/upload';
 import { queueTicketNotification } from '../notifications/ticketNotifications';
+import { paged, type ListQuery, type Paged } from '../utils/listQuery';
 import type {
   Ticket, CreateTicketInput, UpdateTicketInput, TicketStatus, Priority,
   CommunicationChannel, EscalationLevel, TroubleshootResult,
@@ -92,7 +93,20 @@ async function pushTimeline(client: import('pg').PoolClient, ticketId: string, t
 
 // ===================== Reads =====================
 
-export async function getTickets(filters: TicketFilters = {}): Promise<Ticket[]> {
+/** Public sortBy names for GET /tickets → fixed SQL expressions (the only values that reach ORDER BY). */
+export const TICKET_SORTS: Record<string, string> = {
+  id: 't.id',
+  createdDate: 't.created_date',
+  // Business order rather than alphabetical: Critical is the "highest".
+  priority: `CASE t.priority WHEN 'Low' THEN 1 WHEN 'Medium' THEN 2 WHEN 'High' THEN 3 WHEN 'Critical' THEN 4 END`,
+  status: 't.status',
+  category: 't.category::text',
+  customer: 'c.name',
+  slaDue: `(t.created_date + t.sla_hours * interval '1 hour')`,
+};
+export const TICKET_SORT_DEFAULTS = { sortBy: 'createdDate', sortDir: 'desc' as const, tieBreaker: 't.id' };
+
+function ticketWhere(filters: TicketFilters): { where: string; values: any[] } {
   const clauses: string[] = [];
   const values: any[] = [];
 
@@ -110,13 +124,19 @@ export async function getTickets(filters: TicketFilters = {}): Promise<Ticket[]>
     clauses.push(`(t.id ILIKE $${i} OR COALESCE(t.charger_id,'') ILIKE $${i} OR c.name ILIKE $${i} OR c.phone ILIKE $${i})`);
   }
 
-  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-  const { rows } = await pool.query(
-    `SELECT t.id FROM tickets t LEFT JOIN customers c ON c.id = t.customer_id
-     ${where} ORDER BY t.created_date DESC`,
-    values,
-  );
-  return Promise.all(rows.map((r) => assembleTicket(r.id)));
+  return { where: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', values };
+}
+
+/** Filtered, sorted page of tickets (or every match when list.all). */
+export async function getTicketsPage(filters: TicketFilters, list: ListQuery): Promise<Paged<Ticket>> {
+  const { where, values } = ticketWhere(filters);
+  const from = `FROM tickets t LEFT JOIN customers c ON c.id = t.customer_id ${where}`;
+  const [count, ids] = await Promise.all([
+    pool.query(`SELECT count(*)::int AS n ${from}`, values),
+    pool.query(`SELECT t.id ${from} ORDER BY ${list.orderSql} ${list.limitSql}`, values),
+  ]);
+  const data = await Promise.all(ids.rows.map((r) => assembleTicket(r.id)));
+  return paged(data, count.rows[0].n, list);
 }
 
 export async function getTicketById(id: string): Promise<Ticket> {

@@ -1,38 +1,30 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useCrmData } from '@/context/CrmDataContext';
 import { useRaiseTicket } from '@/context/RaiseTicketContext';
 import { Icon } from '@/components/common/Icon';
 import { Badge } from '@/components/common/Badge';
-import { EmptyState } from '@/components/common/EmptyState';
+import { DataTable, type DataTableColumn } from '@/components/common/DataTable';
+import { Pagination } from '@/components/common/Pagination';
 import { COMPLAINT_CATEGORIES, PRIORITIES, TICKET_STATUSES } from '@/types/common';
-import type { SlaFilter } from '@/types/ticket';
+import type { SlaFilter, Ticket } from '@/types/ticket';
 import { fmtDate } from '@/utils/date';
 import { SLA_FILTER_LABELS, priorityTone, slaBadgeTone, slaStatus, statusTone } from '@/utils/ticketHelpers';
+import { getTicketsPage, type TicketFilters } from '@/services/ticketService';
+import { usePagedFetch, useListState } from '@/hooks/useListState';
 
 const SLA_FILTER_KEYS = Object.keys(SLA_FILTER_LABELS) as SlaFilter[];
+// All filters live in the URL (?status=…&sla=overdue…) — the dashboard cards link straight to ?sla=….
+const FILTER_KEYS = ['status', 'priority', 'category', 'engineerId', 'sla'] as const;
 
 export function TicketsPage() {
-  const { tickets, engineers, getCustomerById } = useCrmData();
+  const { tickets, engineers, getCustomerById, dataVersion } = useCrmData();
   const { openRaiseTicket } = useRaiseTicket();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [q, setQ] = useState('');
-  const [statusF, setStatusF] = useState<string>('All');
-  const [priorityF, setPriorityF] = useState<string>('All');
-  const [categoryF, setCategoryF] = useState<string>('All');
-  const [engineerF, setEngineerF] = useState<string>('All');
-
-  // The SLA filter lives in the URL (?sla=overdue) so the dashboard cards can link straight to it.
-  const slaParam = searchParams.get('sla');
-  const slaF: SlaFilter | 'All' = SLA_FILTER_KEYS.includes(slaParam as SlaFilter) ? (slaParam as SlaFilter) : 'All';
-  function setSlaF(value: SlaFilter | 'All') {
-    const next = new URLSearchParams(searchParams);
-    if (value === 'All') next.delete('sla');
-    else next.set('sla', value);
-    setSearchParams(next, { replace: true });
-  }
+  const list = useListState({ sortBy: 'createdDate', sortDir: 'desc' }, FILTER_KEYS);
+  const f = list.filters;
+  const slaF: SlaFilter | 'All' = SLA_FILTER_KEYS.includes(f.sla as SlaFilter) ? (f.sla as SlaFilter) : 'All';
 
   // Re-evaluate SLA states every minute so tickets move to At Risk / Overdue without a reload.
   const [now, setNow] = useState(() => new Date());
@@ -41,36 +33,81 @@ export function TicketsPage() {
     return () => window.clearInterval(timer);
   }, []);
 
+  const { result, loading, error } = usePagedFetch(
+    () =>
+      getTicketsPage(
+        {
+          query: list.q,
+          status: f.status as TicketFilters['status'],
+          priority: f.priority as TicketFilters['priority'],
+          category: f.category,
+          engineerId: f.engineerId,
+          sla: slaF,
+        },
+        { page: list.page, pageSize: list.pageSize, sortBy: list.sortBy, sortDir: list.sortDir },
+      ),
+    [list.q, f.status, f.priority, f.category, f.engineerId, slaF, list.page, list.pageSize, list.sortBy, list.sortDir, dataVersion],
+  );
+  const rows = result?.data ?? [];
+
+  // The chip shows the overall overdue count, independent of the other filters.
   const overdueCount = useMemo(() => tickets.filter((t) => slaStatus(t, now).label === 'Overdue').length, [tickets, now]);
 
-  const rows = useMemo(() => {
-    return tickets
-      .filter((t) => {
-        if (slaF !== 'All' && slaStatus(t, now).label !== SLA_FILTER_LABELS[slaF]) return false;
+  const columns: DataTableColumn<Ticket>[] = [
+    { key: 'id', header: 'Ticket ID', sortKey: 'id', firstSortDir: 'desc', render: (t) => <span className="cell-link">{t.id}</span> },
+    {
+      key: 'customer',
+      header: 'Customer',
+      sortKey: 'customer',
+      render: (t) => {
         const cust = getCustomerById(t.customerId);
-        const matchesQ =
-          !q ||
-          t.id.toLowerCase().includes(q.toLowerCase()) ||
-          (cust?.name.toLowerCase().includes(q.toLowerCase()) ?? false) ||
-          (cust?.phone.toLowerCase().includes(q.toLowerCase()) ?? false) ||
-          (t.chargerId ?? '').toLowerCase().includes(q.toLowerCase());
-        const matchesStatus = statusF === 'All' || t.status === statusF;
-        const matchesPriority = priorityF === 'All' || t.priority === priorityF;
-        const matchesCategory = categoryF === 'All' || t.category === categoryF;
-        const matchesEngineer = engineerF === 'All' || t.assignedEngineerId === engineerF;
-        return matchesQ && matchesStatus && matchesPriority && matchesCategory && matchesEngineer;
-      })
-      .sort((a, b) => new Date(b.createdDate).getTime() - new Date(a.createdDate).getTime());
-  }, [tickets, q, statusF, priorityF, categoryF, engineerF, slaF, now, getCustomerById]);
+        return (
+          <>
+            {cust?.name}
+            <div className="cell-sub">{cust?.phone}</div>
+            <div className="cell-sub">{cust?.location}</div>
+          </>
+        );
+      },
+    },
+    { key: 'charger', header: 'Charger', render: (t) => t.chargerId },
+    { key: 'category', header: 'Category', sortKey: 'category', render: (t) => t.category },
+    {
+      key: 'priority',
+      header: 'Priority',
+      sortKey: 'priority',
+      firstSortDir: 'desc',
+      render: (t) => <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>,
+    },
+    {
+      key: 'engineer',
+      header: 'Engineer',
+      render: (t) => {
+        const eng = t.assignedEngineerId ? engineers.find((e) => e.id === t.assignedEngineerId) : null;
+        return eng ? eng.name : <span className="cell-sub">Unassigned</span>;
+      },
+    },
+    { key: 'created', header: 'Created', sortKey: 'createdDate', firstSortDir: 'desc', render: (t) => <span className="cell-sub">{fmtDate(t.createdDate)}</span> },
+    {
+      key: 'sla',
+      header: 'SLA',
+      sortKey: 'slaDue',
+      render: (t) => {
+        const sla = slaStatus(t, now);
+        return <Badge tone={slaBadgeTone(sla)}>{sla.label}</Badge>;
+      },
+    },
+    { key: 'status', header: 'Status', sortKey: 'status', render: (t) => <Badge tone={statusTone(t.status)}>{t.status}</Badge> },
+  ];
 
   return (
     <div>
       <div className="toolbar">
         <div className="search-box" style={{ width: 260 }}>
           <Icon name="search" size={15} />
-          <input placeholder="Search ticket, customer, charger…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input placeholder="Search ticket, customer, charger…" value={list.searchInput} onChange={(e) => list.setSearchInput(e.target.value)} />
         </div>
-        <select className="select-input" value={statusF} onChange={(e) => setStatusF(e.target.value)}>
+        <select className="select-input" value={f.status} onChange={(e) => list.setFilter('status', e.target.value)}>
           <option value="All">All Statuses</option>
           {TICKET_STATUSES.map((s) => (
             <option key={s} value={s}>
@@ -78,7 +115,7 @@ export function TicketsPage() {
             </option>
           ))}
         </select>
-        <select className="select-input" value={priorityF} onChange={(e) => setPriorityF(e.target.value)}>
+        <select className="select-input" value={f.priority} onChange={(e) => list.setFilter('priority', e.target.value)}>
           <option value="All">All Priorities</option>
           {PRIORITIES.map((s) => (
             <option key={s} value={s}>
@@ -86,7 +123,7 @@ export function TicketsPage() {
             </option>
           ))}
         </select>
-        <select className="select-input" value={categoryF} onChange={(e) => setCategoryF(e.target.value)}>
+        <select className="select-input" value={f.category} onChange={(e) => list.setFilter('category', e.target.value)}>
           <option value="All">All Categories</option>
           {COMPLAINT_CATEGORIES.map((s) => (
             <option key={s} value={s}>
@@ -94,7 +131,7 @@ export function TicketsPage() {
             </option>
           ))}
         </select>
-        <select className="select-input" value={engineerF} onChange={(e) => setEngineerF(e.target.value)}>
+        <select className="select-input" value={f.engineerId} onChange={(e) => list.setFilter('engineerId', e.target.value)}>
           <option value="All">All Engineers</option>
           {engineers.map((e) => (
             <option key={e.id} value={e.id}>
@@ -102,7 +139,7 @@ export function TicketsPage() {
             </option>
           ))}
         </select>
-        <select className="select-input" value={slaF} onChange={(e) => setSlaF(e.target.value as SlaFilter | 'All')}>
+        <select className="select-input" value={slaF} onChange={(e) => list.setFilter('sla', e.target.value)}>
           <option value="All">All SLA States</option>
           {SLA_FILTER_KEYS.map((k) => (
             <option key={k} value={k}>
@@ -112,7 +149,7 @@ export function TicketsPage() {
         </select>
         <div
           className={'chip chip-danger' + (slaF === 'overdue' ? ' active' : '')}
-          onClick={() => setSlaF(slaF === 'overdue' ? 'All' : 'overdue')}
+          onClick={() => list.setFilter('sla', slaF === 'overdue' ? 'All' : 'overdue')}
           title="Show only tickets past their SLA deadline"
         >
           <Icon name="alert" size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
@@ -122,66 +159,34 @@ export function TicketsPage() {
           <Icon name="plus" size={15} /> Raise New Complaint
         </button>
       </div>
+      {error && (
+        <div className="cell-sub" style={{ color: 'var(--red)', marginBottom: 10 }}>
+          Could not load tickets: {error}
+        </div>
+      )}
 
       <div className="card">
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Ticket ID</th>
-                <th>Customer</th>
-                <th>Charger</th>
-                <th>Category</th>
-                <th>Priority</th>
-                <th>Engineer</th>
-                <th>Created</th>
-                <th>SLA</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((t) => {
-                const cust = getCustomerById(t.customerId);
-                const eng = t.assignedEngineerId ? engineers.find((e) => e.id === t.assignedEngineerId) : null;
-                const sla = slaStatus(t, now);
-                return (
-                  <tr
-                    key={t.id}
-                    className={sla.label === 'Overdue' ? 'row-overdue' : undefined}
-                    onClick={() => navigate(`/tickets/${t.id}`)}
-                  >
-                    <td className="cell-link">{t.id}</td>
-                    <td>
-                      {cust?.name}
-                      <div className="cell-sub">{cust?.phone}</div>
-                      <div className="cell-sub">{cust?.location}</div>
-                    </td>
-                    <td>{t.chargerId}</td>
-                    <td>{t.category}</td>
-                    <td>
-                      <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>
-                    </td>
-                    <td>{eng ? eng.name : <span className="cell-sub">Unassigned</span>}</td>
-                    <td className="cell-sub">{fmtDate(t.createdDate)}</td>
-                    <td>
-                      <Badge tone={slaBadgeTone(sla)}>{sla.label}</Badge>
-                    </td>
-                    <td>
-                      <Badge tone={statusTone(t.status)}>{t.status}</Badge>
-                    </td>
-                  </tr>
-                );
-              })}
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={9}>
-                    <EmptyState>No tickets match these filters.</EmptyState>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(t) => t.id}
+          rowClassName={(t) => (slaStatus(t, now).label === 'Overdue' ? 'row-overdue' : undefined)}
+          onRowClick={(t) => navigate(`/tickets/${t.id}`)}
+          emptyMessage="No tickets match these filters."
+          sort={{ sortBy: list.sortBy, sortDir: list.sortDir }}
+          onSortChange={list.toggleSort}
+          loading={loading}
+          footer={
+            <Pagination
+              page={list.page}
+              pageSize={list.pageSize}
+              total={result?.total ?? 0}
+              onPageChange={list.setPage}
+              onPageSizeChange={list.setPageSize}
+              noun="ticket"
+            />
+          }
+        />
       </div>
     </div>
   );

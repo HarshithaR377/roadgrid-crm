@@ -6,6 +6,7 @@ import * as ticketService from '../services/ticketService';
 import { parseSingleUpload } from '../middleware/upload';
 import { SLA_FILTERS } from '../utils/sla';
 import { getTicketNotificationLog } from '../notifications/notificationService';
+import { parseListQuery } from '../utils/listQuery';
 
 const SLA_FILTER = z.enum(SLA_FILTERS);
 
@@ -68,7 +69,8 @@ export const list = asyncHandler(async (req: Request, res: Response) => {
   }
   // Engineers only ever see their own assigned tickets, regardless of query params.
   if (req.user?.role === 'ENGINEER') filters.engineerId = req.user.engineerId ?? '__none__';
-  res.json(await ticketService.getTickets(filters));
+  const listQuery = parseListQuery(req.query, ticketService.TICKET_SORTS, ticketService.TICKET_SORT_DEFAULTS);
+  res.json(await ticketService.getTicketsPage(filters, listQuery));
 });
 
 export const getOne = asyncHandler(async (req: Request, res: Response) => {

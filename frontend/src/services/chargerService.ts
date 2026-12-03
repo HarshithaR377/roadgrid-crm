@@ -1,9 +1,24 @@
 import type { Charger } from '@/types/charger';
-import type { ChargerStatus, ChargerType } from '@/types/common';
+import type { ChargerStatus, ChargerType, ListParams, Paged } from '@/types/common';
 import { del, get, post, put } from './apiClient';
+import { listParamsQuery, toQueryString } from './listParams';
 
+export interface ChargerFilters {
+  q?: string;
+  status?: ChargerStatus | 'All';
+  customerId?: string;
+}
+
+/** Every charger ("all" mode) — for the app-wide lookups and dropdowns. */
 export async function getChargers(): Promise<Charger[]> {
-  return get<Charger[]>('/chargers');
+  return (await get<Paged<Charger>>('/chargers?all=true')).data;
+}
+
+/** One page for the Chargers list screen. */
+export async function getChargersPage(filters: ChargerFilters, list: ListParams = {}): Promise<Paged<Charger>> {
+  return get<Paged<Charger>>(
+    `/chargers${toQueryString({ q: filters.q, status: filters.status, customerId: filters.customerId, ...listParamsQuery(list) })}`,
+  );
 }
 
 export async function getChargerById(id: string): Promise<Charger> {
@@ -11,7 +26,7 @@ export async function getChargerById(id: string): Promise<Charger> {
 }
 
 export async function getChargersByCustomer(customerId: string): Promise<Charger[]> {
-  return get<Charger[]>(`/chargers?customerId=${encodeURIComponent(customerId)}`);
+  return (await get<Paged<Charger>>(`/chargers${toQueryString({ customerId, all: true })}`)).data;
 }
 
 export interface ChargerInput {

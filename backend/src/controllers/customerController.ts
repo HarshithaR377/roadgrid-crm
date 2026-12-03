@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { asyncHandler } from '../middleware/errorHandler';
 import { ApiError } from '../utils/ApiError';
 import * as customerService from '../services/customerService';
+import { parseListQuery } from '../utils/listQuery';
 
 const createSchema = z.object({
   id: z.string().trim().min(1).max(40).optional(),
@@ -21,10 +22,10 @@ const createSchema = z.object({
 const updateSchema = createSchema.omit({ id: true }).partial();
 
 export const list = asyncHandler(async (req: Request, res: Response) => {
-  if (typeof req.query.q === 'string' && req.query.q.trim()) {
-    return res.json(await customerService.searchCustomers(req.query.q));
-  }
-  res.json(await customerService.getCustomers());
+  const q = z.string().max(200).optional().safeParse(req.query.q);
+  if (!q.success) throw ApiError.badRequest('q must be a string of at most 200 characters');
+  const listQuery = parseListQuery(req.query, customerService.CUSTOMER_SORTS, customerService.CUSTOMER_SORT_DEFAULTS);
+  res.json(await customerService.getCustomersPage({ q: q.data }, listQuery));
 });
 
 export const getOne = asyncHandler(async (req: Request, res: Response) => {

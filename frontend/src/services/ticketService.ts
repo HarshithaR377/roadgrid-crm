@@ -2,14 +2,18 @@ import type {
   CommunicationChannel,
   CreateTicketInput,
   EscalationLevel,
+  ListParams,
   NotificationLogEntry,
+  Paged,
   Priority,
+  SlaFilter,
   Ticket,
   TicketStatus,
   TroubleshootResult,
   UpdateTicketInput,
 } from '@/types';
 import { del, downloadFile, get, post, put, uploadForm } from './apiClient';
+import { listParamsQuery, toQueryString } from './listParams';
 
 export interface TicketFilters {
   query?: string;
@@ -19,25 +23,32 @@ export interface TicketFilters {
   engineerId?: string | 'All';
   customerId?: string;
   chargerId?: string;
+  sla?: SlaFilter | 'All';
 }
 
-function buildQuery(filters: TicketFilters): string {
-  const params = new URLSearchParams();
-  if (filters.query) params.set('q', filters.query);
-  if (filters.status && filters.status !== 'All') params.set('status', filters.status);
-  if (filters.priority && filters.priority !== 'All') params.set('priority', filters.priority);
-  if (filters.category && filters.category !== 'All') params.set('category', filters.category);
-  if (filters.engineerId && filters.engineerId !== 'All') params.set('engineerId', filters.engineerId);
-  if (filters.customerId) params.set('customerId', filters.customerId);
-  if (filters.chargerId) params.set('chargerId', filters.chargerId);
-  const qs = params.toString();
-  return qs ? `?${qs}` : '';
+function filterQuery(filters: TicketFilters) {
+  return {
+    q: filters.query,
+    status: filters.status,
+    priority: filters.priority,
+    category: filters.category,
+    engineerId: filters.engineerId,
+    customerId: filters.customerId,
+    chargerId: filters.chargerId,
+    sla: filters.sla,
+  };
 }
 
 // ===================== Reads =====================
 
+/** Every matching ticket ("all" mode) — for the app-wide context, dashboard and reports. */
 export async function getTickets(filters: TicketFilters = {}): Promise<Ticket[]> {
-  return get<Ticket[]>(`/tickets${buildQuery(filters)}`);
+  return (await get<Paged<Ticket>>(`/tickets${toQueryString({ ...filterQuery(filters), all: true })}`)).data;
+}
+
+/** One page for the Tickets list screen. */
+export async function getTicketsPage(filters: TicketFilters, list: ListParams = {}): Promise<Paged<Ticket>> {
+  return get<Paged<Ticket>>(`/tickets${toQueryString({ ...filterQuery(filters), ...listParamsQuery(list) })}`);
 }
 
 export async function getTicketById(id: string): Promise<Ticket> {

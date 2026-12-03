@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { asyncHandler } from '../middleware/errorHandler';
 import { ApiError } from '../utils/ApiError';
 import * as chargerService from '../services/chargerService';
+import { parseListQuery } from '../utils/listQuery';
 
 const isoDate = z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Must be a valid date');
 
@@ -34,11 +35,17 @@ const createSchema = baseSchema.refine((c) => Date.parse(c.warrantyEnd) >= Date.
 // The serial number can't be changed by an update; the warranty window is re-checked in the service.
 const updateSchema = baseSchema.omit({ id: true }).partial();
 
+const filterSchema = z.object({
+  q: z.string().max(200).optional(),
+  status: z.enum(['Online', 'Offline', 'Fault', 'Under Maintenance']).optional(),
+  customerId: z.string().max(40).optional(),
+});
+
 export const list = asyncHandler(async (req: Request, res: Response) => {
-  if (typeof req.query.customerId === 'string') {
-    return res.json(await chargerService.getChargersByCustomer(req.query.customerId));
-  }
-  res.json(await chargerService.getChargers());
+  const filters = filterSchema.safeParse({ q: req.query.q, status: req.query.status, customerId: req.query.customerId });
+  if (!filters.success) throw ApiError.badRequest('Invalid charger filters', filters.error.flatten());
+  const listQuery = parseListQuery(req.query, chargerService.CHARGER_SORTS, chargerService.CHARGER_SORT_DEFAULTS);
+  res.json(await chargerService.getChargersPage(filters.data, listQuery));
 });
 
 export const getOne = asyncHandler(async (req: Request, res: Response) => {

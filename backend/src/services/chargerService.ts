@@ -1,6 +1,7 @@
 import { pool } from '../config/db';
 import { ApiError } from '../utils/ApiError';
 import type { Charger } from '../types';
+import { paged, type ListQuery, type Paged } from '../utils/listQuery';
 
 function mapRow(row: any): Charger {
   return {
@@ -21,20 +22,51 @@ function mapRow(row: any): Charger {
   };
 }
 
-export async function getChargers(): Promise<Charger[]> {
-  const { rows } = await pool.query(`SELECT * FROM chargers ORDER BY id`);
-  return rows.map(mapRow);
+/** Public sortBy names for GET /chargers → fixed SQL expressions. */
+export const CHARGER_SORTS: Record<string, string> = {
+  id: 'ch.id',
+  model: 'ch.model',
+  type: 'ch.type',
+  status: 'ch.status',
+  customer: 'c.name',
+  location: 'ch.location',
+  firmware: 'ch.firmware',
+  installDate: 'ch.install_date',
+  warrantyEnd: 'ch.warranty_end',
+  lastMaintenance: 'ch.last_maintenance',
+};
+export const CHARGER_SORT_DEFAULTS = { sortBy: 'id', sortDir: 'asc' as const, tieBreaker: 'ch.id' };
+
+export interface ChargerFilters {
+  q?: string;
+  status?: Charger['status'];
+  customerId?: string;
+}
+
+/** Filtered, sorted page of chargers. `q` matches serial, model, location, address or customer name. */
+export async function getChargersPage(filters: ChargerFilters, list: ListQuery): Promise<Paged<Charger>> {
+  const clauses: string[] = [];
+  const values: any[] = [];
+  if (filters.customerId) { values.push(filters.customerId); clauses.push(`ch.customer_id = $${values.length}`); }
+  if (filters.status) { values.push(filters.status); clauses.push(`ch.status = $${values.length}`); }
+  const q = filters.q?.trim();
+  if (q) {
+    values.push(`%${q}%`);
+    const i = values.length;
+    clauses.push(`(ch.id ILIKE $${i} OR ch.model ILIKE $${i} OR ch.location ILIKE $${i} OR COALESCE(ch.address,'') ILIKE $${i} OR c.name ILIKE $${i})`);
+  }
+  const from = `FROM chargers ch LEFT JOIN customers c ON c.id = ch.customer_id ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}`;
+  const [count, rows] = await Promise.all([
+    pool.query(`SELECT count(*)::int AS n ${from}`, values),
+    pool.query(`SELECT ch.* ${from} ORDER BY ${list.orderSql} ${list.limitSql}`, values),
+  ]);
+  return paged(rows.rows.map(mapRow), count.rows[0].n, list);
 }
 
 export async function getChargerById(id: string): Promise<Charger> {
   const { rows } = await pool.query(`SELECT * FROM chargers WHERE id = $1`, [id]);
   if (!rows[0]) throw ApiError.notFound(`Charger ${id} not found`);
   return mapRow(rows[0]);
-}
-
-export async function getChargersByCustomer(customerId: string): Promise<Charger[]> {
-  const { rows } = await pool.query(`SELECT * FROM chargers WHERE customer_id = $1 ORDER BY id`, [customerId]);
-  return rows.map(mapRow);
 }
 
 export interface CreateChargerInput {

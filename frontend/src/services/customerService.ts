@@ -1,18 +1,27 @@
 import type { Customer } from '@/types/customer';
+import type { ListParams, Paged } from '@/types/common';
 import { del, get, post, put } from './apiClient';
+import { listParamsQuery, toQueryString } from './listParams';
 
+/** Every customer ("all" mode) — for the app-wide lookups and dropdowns. */
 export async function getCustomers(): Promise<Customer[]> {
-  return get<Customer[]>('/customers');
+  return (await get<Paged<Customer>>('/customers?all=true')).data;
+}
+
+/** One page for the Customers list screen. `q` searches name, company, location, phone, email and id. */
+export async function getCustomersPage(filters: { q?: string }, list: ListParams = {}): Promise<Paged<Customer>> {
+  return get<Paged<Customer>>(`/customers${toQueryString({ q: filters.q, ...listParamsQuery(list) })}`);
 }
 
 export async function getCustomerById(id: string): Promise<Customer> {
   return get<Customer>(`/customers/${encodeURIComponent(id)}`);
 }
 
+/** Lightweight search for pickers: the first 8 matches by name. */
 export async function searchCustomers(query: string): Promise<Customer[]> {
   const q = query.trim();
   if (!q) return [];
-  return get<Customer[]>(`/customers?q=${encodeURIComponent(q)}`);
+  return (await getCustomersPage({ q }, { pageSize: 8, sortBy: 'name', sortDir: 'asc' })).data;
 }
 
 export interface CreateCustomerInput {

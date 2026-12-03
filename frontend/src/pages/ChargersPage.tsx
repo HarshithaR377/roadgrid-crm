@@ -15,8 +15,13 @@ import { ChargerFormModal } from '@/components/forms/ChargerFormModal';
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import { deleteCharger } from '@/services/chargerService';
+import { deleteCharger, getChargersPage } from '@/services/chargerService';
 import { canEditRecords, isAdmin } from '@/utils/permissions';
+import { DataTable, type DataTableColumn } from '@/components/common/DataTable';
+import { Pagination } from '@/components/common/Pagination';
+import { usePagedFetch, useListState } from '@/hooks/useListState';
+
+const STATUS_FILTER_KEYS = ['status'] as const;
 
 function ChargerStatusBadge({ status }: { status: Charger['status'] }) {
   const tone = status === 'Online' ? 'green' : status === 'Offline' ? 'grey' : status === 'Fault' ? 'red' : 'amber';
@@ -28,7 +33,7 @@ function ChargerStatusBadge({ status }: { status: Charger['status'] }) {
 }
 
 export function ChargersPage() {
-  const { chargers, tickets, getCustomerById, refreshAll } = useCrmData();
+  const { chargers, tickets, getCustomerById, refreshAll, dataVersion } = useCrmData();
   const { openRaiseTicket } = useRaiseTicket();
   const { user } = useAuth();
   const { pushToast } = useToast();
@@ -38,9 +43,54 @@ export function ChargersPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [q, setQ] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'All' | Charger['status']>('All');
+  const list = useListState({ sortBy: 'id', sortDir: 'asc' }, STATUS_FILTER_KEYS);
+  const statusFilter = (list.filters.status ?? 'All') as 'All' | Charger['status'];
   const [openCharger, setOpenCharger] = useState<Charger | null>(null);
+
+  const { result, loading, error } = usePagedFetch(
+    () =>
+      getChargersPage(
+        { q: list.q, status: statusFilter },
+        { page: list.page, pageSize: list.pageSize, sortBy: list.sortBy, sortDir: list.sortDir },
+      ),
+    [list.q, statusFilter, list.page, list.pageSize, list.sortBy, list.sortDir, dataVersion],
+  );
+  const rows = result?.data ?? [];
+
+  const columns: DataTableColumn<Charger>[] = [
+    { key: 'id', header: 'Serial No.', sortKey: 'id', render: (ch) => <span className="cell-link">{ch.id}</span> },
+    { key: 'model', header: 'Model', sortKey: 'model', render: (ch) => ch.model },
+    { key: 'customer', header: 'Customer', sortKey: 'customer', render: (ch) => getCustomerById(ch.customerId)?.name },
+    {
+      key: 'location',
+      header: 'Location',
+      sortKey: 'location',
+      render: (ch) => (
+        <>
+          {ch.address || ch.location}
+          {ch.address && <div className="cell-sub">{ch.location}</div>}
+        </>
+      ),
+    },
+    { key: 'status', header: 'Status', sortKey: 'status', render: (ch) => <ChargerStatusBadge status={ch.status} /> },
+    { key: 'firmware', header: 'Firmware', sortKey: 'firmware', render: (ch) => <span className="cell-sub">{ch.firmware}</span> },
+    {
+      key: 'warranty',
+      header: 'Warranty',
+      sortKey: 'warrantyEnd',
+      render: (ch) => {
+        const w = warrantyInfo(ch);
+        return <Badge tone={w.status === 'Active' ? 'green' : w.status === 'Expiring Soon' ? 'amber' : 'red'}>{w.status}</Badge>;
+      },
+    },
+    {
+      key: 'lastMaintenance',
+      header: 'Last Maintenance',
+      sortKey: 'lastMaintenance',
+      firstSortDir: 'desc',
+      render: (ch) => <span className="cell-sub">{fmtDate(ch.lastMaintenance)}</span>,
+    },
+  ];
 
   useEffect(() => {
     const openId = searchParams.get('open');
@@ -53,17 +103,6 @@ export function ChargersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chargers]);
 
-  const rows = chargers.filter((ch) => {
-    const cust = getCustomerById(ch.customerId);
-    const matchesQ =
-      !q ||
-      ch.id.toLowerCase().includes(q.toLowerCase()) ||
-      cust?.name.toLowerCase().includes(q.toLowerCase()) ||
-      (ch.address ?? ch.location).toLowerCase().includes(q.toLowerCase());
-    const matchesStatus = statusFilter === 'All' || ch.status === statusFilter;
-    return matchesQ && matchesStatus;
-  });
-
   const chargerTickets = openCharger ? tickets.filter((t) => t.chargerId === openCharger.id) : [];
 
   return (
@@ -71,16 +110,21 @@ export function ChargersPage() {
       <div className="toolbar">
         <div className="search-box" style={{ width: 260 }}>
           <Icon name="search" size={15} />
-          <input placeholder="Search by serial, customer or address…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input
+            placeholder="Search by serial, model, customer or address…"
+            value={list.searchInput}
+            onChange={(e) => list.setSearchInput(e.target.value)}
+          />
         </div>
         <div className="chip-row">
           {(['All', ...CHARGER_STATUSES] as const).map((s) => (
-            <div key={s} className={'chip' + (statusFilter === s ? ' active' : '')} onClick={() => setStatusFilter(s)}>
+            <div key={s} className={'chip' + (statusFilter === s ? ' active' : '')} onClick={() => list.setFilter('status', s)}>
               {s}
             </div>
           ))}
         </div>
-        <span style={{ color: 'var(--ink-faint)', fontSize: 12.5, marginLeft: 'auto' }}>{rows.length} chargers</span>
+        <span style={{ color: 'var(--ink-faint)', fontSize: 12.5, marginLeft: 'auto' }}>{result ? `${result.total} chargers` : ''}</span>
+        {error && <span style={{ color: 'var(--red)', fontSize: 12.5 }}>Could not load chargers: {error}</span>}
         {canEdit && (
           <button className="btn btn-primary btn-sm" onClick={() => setModal('add')}>
             <Icon name="plus" size={14} /> Register Charger
@@ -88,47 +132,26 @@ export function ChargersPage() {
         )}
       </div>
       <div className="card">
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Serial No.</th>
-                <th>Model</th>
-                <th>Customer</th>
-                <th>Location</th>
-                <th>Status</th>
-                <th>Firmware</th>
-                <th>Warranty</th>
-                <th>Last Maintenance</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((ch) => {
-                const cust = getCustomerById(ch.customerId);
-                const w = warrantyInfo(ch);
-                return (
-                  <tr key={ch.id} onClick={() => setOpenCharger(ch)}>
-                    <td className="cell-link">{ch.id}</td>
-                    <td>{ch.model}</td>
-                    <td>{cust?.name}</td>
-                    <td>
-                      {ch.address || ch.location}
-                      {ch.address && <div className="cell-sub">{ch.location}</div>}
-                    </td>
-                    <td>
-                      <ChargerStatusBadge status={ch.status} />
-                    </td>
-                    <td className="cell-sub">{ch.firmware}</td>
-                    <td>
-                      <Badge tone={w.status === 'Active' ? 'green' : w.status === 'Expiring Soon' ? 'amber' : 'red'}>{w.status}</Badge>
-                    </td>
-                    <td className="cell-sub">{fmtDate(ch.lastMaintenance)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(ch) => ch.id}
+          onRowClick={(ch) => setOpenCharger(ch)}
+          emptyMessage="No chargers match these filters."
+          sort={{ sortBy: list.sortBy, sortDir: list.sortDir }}
+          onSortChange={list.toggleSort}
+          loading={loading}
+          footer={
+            <Pagination
+              page={list.page}
+              pageSize={list.pageSize}
+              total={result?.total ?? 0}
+              onPageChange={list.setPage}
+              onPageSizeChange={list.setPageSize}
+              noun="charger"
+            />
+          }
+        />
       </div>
 
       {openCharger && (

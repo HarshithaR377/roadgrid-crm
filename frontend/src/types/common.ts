@@ -98,7 +98,25 @@ export type CommunicationChannel = 'SMS' | 'Email' | 'WhatsApp';
 
 export type TroubleshootResult = 'Passed' | 'Failed' | 'Not Applicable' | 'Pending';
 
-export type BadgeTone = 'blue' | 'purple' | 'amber' | 'grey' | 'red' | 'green' | 'darkgrey';
+/** Response of the paginated list endpoints (GET /tickets, /customers, /chargers). */
+export interface Paged<T> {
+  data: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export type SortDir = 'asc' | 'desc';
+
+/** Page + sort parameters sent to a list endpoint. */
+export interface ListParams {
+  page?: number;
+  pageSize?: number;
+  sortBy?: string;
+  sortDir?: SortDir;
+}
+
+export type BadgeTone ='blue' | 'purple' | 'amber' | 'grey' | 'red' | 'green' | 'darkgrey';
 
 export type AttachmentType = 'photo' | 'video' | 'doc' | 'image';
 

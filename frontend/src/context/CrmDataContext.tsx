@@ -17,6 +17,8 @@ interface CrmDataContextValue {
   error: string | null;
   /** Re-fetches everything from the service layer. Call after any mutation so all screens stay in sync. */
   refreshAll: () => Promise<void>;
+  /** Goes up by one after every refreshAll, so paginated list screens know to re-fetch their page. */
+  dataVersion: number;
   getCustomerById: (id: string) => Customer | undefined;
   getChargerById: (id: string) => Charger | undefined;
   getEngineerById: (id: string) => Engineer | undefined;
@@ -32,6 +34,7 @@ export function CrmDataProvider({ children }: { children: React.ReactNode }) {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [dataVersion, setDataVersion] = useState(0);
 
   const refreshAll = useCallback(async () => {
     try {
@@ -41,6 +44,7 @@ export function CrmDataProvider({ children }: { children: React.ReactNode }) {
       setChargers(ch);
       setEngineers(e);
       setTickets(t);
+      setDataVersion((v) => v + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load CRM data');
     } finally {
@@ -66,12 +70,13 @@ export function CrmDataProvider({ children }: { children: React.ReactNode }) {
       loading,
       error,
       refreshAll,
+      dataVersion,
       getCustomerById,
       getChargerById,
       getEngineerById,
       getTicketById,
     }),
-    [customers, chargers, engineers, tickets, loading, error, refreshAll, getCustomerById, getChargerById, getEngineerById, getTicketById],
+    [customers, chargers, engineers, tickets, loading, error, refreshAll, dataVersion, getCustomerById, getChargerById, getEngineerById, getTicketById],
   );
 
   return <CrmDataContext.Provider value={value}>{children}</CrmDataContext.Provider>;

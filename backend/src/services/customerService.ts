@@ -2,6 +2,7 @@ import { pool } from '../config/db';
 import { ApiError } from '../utils/ApiError';
 import { warrantyInfo } from '../utils/domain';
 import type { Customer } from '../types';
+import { paged, type ListQuery, type Paged } from '../utils/listQuery';
 
 // One query computes every denormalized field (chargerIds, activeTickets,
 // warrantyStatus, lastServiceDate) the frontend expects on a Customer —
@@ -49,27 +50,37 @@ function mapRow(row: any): Customer {
   };
 }
 
-export async function getCustomers(): Promise<Customer[]> {
-  const { rows } = await pool.query(`${CUSTOMER_SELECT} ORDER BY c.name`);
-  return rows.map(mapRow);
+/** Public sortBy names for GET /customers → fixed SQL (output-column names of CUSTOMER_SELECT or c.* columns). */
+export const CUSTOMER_SORTS: Record<string, string> = {
+  id: 'c.id',
+  name: 'c.name',
+  company: 'c.company',
+  location: 'c.location',
+  activeTickets: 'active_tickets',
+  lastService: 'last_service_date',
+};
+export const CUSTOMER_SORT_DEFAULTS = { sortBy: 'name', sortDir: 'asc' as const, tieBreaker: 'c.id' };
+
+/** Filtered, sorted page of customers. `q` matches name, company, location, phone, email or id. */
+export async function getCustomersPage(filters: { q?: string }, list: ListQuery): Promise<Paged<Customer>> {
+  const values: any[] = [];
+  let where = '';
+  const q = filters.q?.trim();
+  if (q) {
+    values.push(`%${q}%`);
+    where = `WHERE (c.name ILIKE $1 OR c.company ILIKE $1 OR c.location ILIKE $1 OR c.phone ILIKE $1 OR c.email ILIKE $1 OR c.id ILIKE $1)`;
+  }
+  const [count, rows] = await Promise.all([
+    pool.query(`SELECT count(*)::int AS n FROM customers c ${where}`, values),
+    pool.query(`${CUSTOMER_SELECT} ${where} ORDER BY ${list.orderSql} ${list.limitSql}`, values),
+  ]);
+  return paged(rows.rows.map(mapRow), count.rows[0].n, list);
 }
 
 export async function getCustomerById(id: string): Promise<Customer> {
   const { rows } = await pool.query(`${CUSTOMER_SELECT} WHERE c.id = $1`, [id]);
   if (!rows[0]) throw ApiError.notFound(`Customer ${id} not found`);
   return mapRow(rows[0]);
-}
-
-export async function searchCustomers(q: string): Promise<Customer[]> {
-  const query = q.trim();
-  if (!query) return [];
-  const { rows } = await pool.query(
-    `${CUSTOMER_SELECT}
-     WHERE c.name ILIKE $1 OR c.company ILIKE $1 OR c.phone ILIKE $1
-     ORDER BY c.name LIMIT 8`,
-    [`%${query}%`],
-  );
-  return rows.map(mapRow);
 }
 
 export interface CreateCustomerInput {
