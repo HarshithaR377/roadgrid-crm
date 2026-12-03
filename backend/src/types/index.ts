@@ -35,7 +35,7 @@ export type TicketSource =
   | 'Customer Portal';
 
 export type ChargerType = 'AC' | 'DC';
-export type ChargerStatus = 'Online' | 'Offline' | 'Fault' | 'Under Maintenance';
+export type ChargerStatus = 'Online' | 'Offline' | 'Fault' | 'Under Maintenance' | 'Replaced';
 export type WarrantyStatus = 'Active' | 'Expiring Soon' | 'Expired';
 export type EngineerAvailability = 'Available' | 'Busy';
 export type EngineerSpecialization = 'AC Chargers' | 'DC Chargers';
@@ -77,6 +77,8 @@ export interface Charger {
   location: string;
   address?: string;
   replacedFromSerial?: string | null;
+  /** Serial of the unit that replaced this one, when status is 'Replaced'. */
+  replacedBySerial?: string | null;
 }
 
 export interface Engineer {

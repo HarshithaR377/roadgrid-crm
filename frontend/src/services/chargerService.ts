@@ -58,3 +58,21 @@ export async function updateCharger(id: string, patch: Partial<Omit<ChargerInput
 export async function deleteCharger(id: string): Promise<void> {
   return del(`/chargers/${encodeURIComponent(id)}`);
 }
+
+export interface ReplaceChargerInput {
+  newSerial: string;
+  model?: string;
+  type?: ChargerType;
+  power?: string;
+  firmware?: string;
+  installDate?: string; // yyyy-mm-dd
+  reason: string;
+}
+
+/**
+ * ADMIN / SUPPORT_AGENT. Creates the replacement unit at the same customer and site and marks this one
+ * 'Replaced', in one step. The new unit keeps the old one's remaining warranty.
+ */
+export async function replaceCharger(id: string, input: ReplaceChargerInput): Promise<{ oldCharger: Charger; newCharger: Charger }> {
+  return post(`/chargers/${encodeURIComponent(id)}/replace`, input);
+}

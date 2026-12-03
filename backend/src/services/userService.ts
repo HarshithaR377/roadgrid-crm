@@ -128,7 +128,7 @@ export async function updateUser(id: string, patch: UpdateUserInput, actorId: st
   }
   if (patch.password !== undefined) {
     set('password_hash', await bcrypt.hash(patch.password, 10));
-    sets.push('password_changed_at = now()');
+    set('password_changed_at', new Date()); // signs the user out everywhere (see requireAuth)
   }
   if (patch.isActive !== undefined) set('is_active', patch.isActive);
 

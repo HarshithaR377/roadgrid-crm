@@ -173,9 +173,9 @@ export function ChargerFormModal({ charger, defaultCustomerId, onClose, onSaved 
         <FormField label="Firmware Version" required error={errors.firmware}>
           <input className="text-input" value={form.firmware} onChange={set('firmware')} placeholder="v4.2.1" maxLength={40} />
         </FormField>
-        <FormField label="Status" required>
-          <select className="select-input" value={form.status} onChange={set('status')}>
-            {CHARGER_STATUSES.map((s) => (
+        <FormField label="Status" required hint={form.status === 'Replaced' ? 'A replaced charger keeps this status' : undefined}>
+          <select className="select-input" value={form.status} onChange={set('status')} disabled={form.status === 'Replaced'}>
+            {(form.status === 'Replaced' ? (['Replaced'] as ChargerStatus[]) : CHARGER_STATUSES).map((s) => (
               <option key={s} value={s}>
                 {s}
               </option>

@@ -16,9 +16,9 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction) {
     return next(ApiError.unauthorized('Missing or malformed Authorization header'));
   }
   const token = header.slice('Bearer '.length);
-  let payload: AuthUser & { iat?: number };
+  let payload: AuthUser & { iat?: number; ts?: number };
   try {
-    payload = jwt.verify(token, JWT_SECRET) as AuthUser & { iat?: number };
+    payload = jwt.verify(token, JWT_SECRET) as AuthUser & { iat?: number; ts?: number };
   } catch {
     return next(ApiError.unauthorized('Invalid or expired token'));
   }
@@ -28,7 +28,9 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction) {
       const row = rows[0];
       if (!row || !row.is_active) return next(ApiError.unauthorized('This account is no longer active'));
       // Tokens issued before the last password change are no longer valid (signs out other sessions).
-      if (row.password_changed_at && payload.iat && payload.iat < Math.floor(new Date(row.password_changed_at).getTime() / 1000)) {
+      // `ts` is the issue time in ms (iat is whole seconds, which would leave a 1-second gap).
+      const issuedMs = payload.ts ?? (payload.iat ?? 0) * 1000;
+      if (row.password_changed_at && issuedMs < new Date(row.password_changed_at).getTime()) {
         return next(ApiError.unauthorized('Your password was changed. Please sign in again.'));
       }
       req.user = { id: row.id, name: row.name, email: row.email, role: row.role, engineerId: row.engineer_id };
@@ -50,5 +52,6 @@ export function requireRole(...roles: UserRole[]) {
 
 export function signToken(user: AuthUser): string {
   const expiresIn = process.env.JWT_EXPIRES_IN || '8h';
-  return jwt.sign(user, JWT_SECRET, { expiresIn } as jwt.SignOptions);
+  const { id, name, email, role, engineerId } = user;
+  return jwt.sign({ id, name, email, role, engineerId, ts: Date.now() }, JWT_SECRET, { expiresIn } as jwt.SignOptions);
 }

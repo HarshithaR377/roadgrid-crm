@@ -103,12 +103,16 @@ export interface CreateCustomerInput {
 }
 
 async function nextCustomerId(): Promise<string> {
+  // Ids of deleted customers are never handed out again (they are still in the audit log), so a new
+  // customer can't inherit an old customer's history.
   const { rows } = await pool.query(
-    `SELECT id FROM customers WHERE id LIKE 'RG-CUS-%' ORDER BY id DESC LIMIT 1`,
+    `SELECT COALESCE(max(substring(id FROM '^RG-CUS-([0-9]+)$')::int), 0) + 1 AS n FROM (
+       SELECT id FROM customers
+       UNION ALL
+       SELECT entity_id FROM audit_logs WHERE entity_type = 'customer'
+     ) ids`,
   );
-  const last = rows[0]?.id as string | undefined;
-  const n = last ? parseInt(last.split('-').pop()!, 10) + 1 : 1;
-  return `RG-CUS-${String(n).padStart(4, '0')}`;
+  return `RG-CUS-${String(rows[0].n).padStart(4, '0')}`;
 }
 
 export async function createCustomer(input: CreateCustomerInput): Promise<Customer> {

@@ -17,6 +17,7 @@ import { useToast } from '@/context/ToastContext';
 import { deleteCustomer } from '@/services/customerService';
 import { canEditRecords, canViewAudit, isAdmin } from '@/utils/permissions';
 import { AuditHistory } from '@/components/common/AuditHistory';
+import { chargerStatusTone } from '@/types/common';
 
 type TabKey = 'overview' | 'chargers' | 'tickets' | 'service' | 'warranty' | 'activity' | 'history';
 
@@ -172,7 +173,7 @@ export function CustomerDetailPage() {
                     </td>
                     <td>{ch.model}</td>
                     <td>
-                      <Badge tone={ch.status === 'Online' ? 'green' : ch.status === 'Offline' ? 'grey' : ch.status === 'Fault' ? 'red' : 'amber'}>
+                      <Badge tone={chargerStatusTone(ch.status)}>
                         {ch.status}
                       </Badge>
                     </td>

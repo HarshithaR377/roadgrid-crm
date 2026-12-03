@@ -400,3 +400,8 @@ table.data-table th.sorted .sort-arrow{ opacity:1; }
 .change-password { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; align-items: start; margin-bottom: 18px; }
 .change-password > div:last-child { grid-column: 1 / -1; }
 @media (max-width: 900px) { .change-password { grid-template-columns: 1fr; } }
+
+/* ---------- Charger replacement (Phase 9) ---------- */
+.replace-links { display: flex; flex-direction: column; gap: 4px; font-size: 13px; margin: -4px 0 14px; }
+.replace-links svg { vertical-align: -2px; margin-right: 2px; }
+.replace-summary { margin: 0 0 12px; padding-left: 18px; font-size: 13px; line-height: 1.55; display: flex; flex-direction: column; gap: 6px; }

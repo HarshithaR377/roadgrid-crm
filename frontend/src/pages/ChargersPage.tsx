@@ -7,16 +7,17 @@ import { Badge } from '@/components/common/Badge';
 import { SlideOver } from '@/components/common/SlideOver';
 import { EmptyState } from '@/components/common/EmptyState';
 import type { Charger } from '@/types/charger';
-import { CHARGER_STATUSES } from '@/types/common';
+import { ALL_CHARGER_STATUSES, chargerStatusTone } from '@/types/common';
 import { warrantyInfo } from '@/utils/warranty';
 import { fmtDate } from '@/utils/date';
 import { statusTone } from '@/utils/ticketHelpers';
 import { ChargerFormModal } from '@/components/forms/ChargerFormModal';
+import { ReplaceChargerModal } from '@/components/forms/ReplaceChargerModal';
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import { deleteCharger, getChargersPage } from '@/services/chargerService';
-import { canEditRecords, canViewAudit, isAdmin } from '@/utils/permissions';
+import { deleteCharger, getChargerById, getChargersPage } from '@/services/chargerService';
+import { canEditRecords, canViewAudit, errorMessage, isAdmin } from '@/utils/permissions';
 import { AuditHistory } from '@/components/common/AuditHistory';
 import { DataTable, type DataTableColumn } from '@/components/common/DataTable';
 import { Pagination } from '@/components/common/Pagination';
@@ -26,9 +27,8 @@ import { ExportMenu } from '@/components/common/ExportMenu';
 const STATUS_FILTER_KEYS = ['status'] as const;
 
 function ChargerStatusBadge({ status }: { status: Charger['status'] }) {
-  const tone = status === 'Online' ? 'green' : status === 'Offline' ? 'grey' : status === 'Fault' ? 'red' : 'amber';
   return (
-    <Badge tone={tone} dot>
+    <Badge tone={chargerStatusTone(status)} dot>
       {status}
     </Badge>
   );
@@ -41,7 +41,7 @@ export function ChargersPage() {
   const { pushToast } = useToast();
   const canEdit = canEditRecords(user?.role);
   const canDelete = isAdmin(user?.role);
-  const [modal, setModal] = useState<'add' | 'edit' | 'delete' | null>(null);
+  const [modal, setModal] = useState<'add' | 'edit' | 'delete' | 'replace' | null>(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -107,6 +107,17 @@ export function ChargersPage() {
 
   const chargerTickets = openCharger ? tickets.filter((t) => t.chargerId === openCharger.id) : [];
 
+  /** Opens a linked unit (Replaced by / Replaces), from the app-wide charger list or the API. */
+  async function openBySerial(serial: string) {
+    const known = chargers.find((c) => c.id === serial);
+    if (known) return setOpenCharger(known);
+    try {
+      setOpenCharger(await getChargerById(serial));
+    } catch (err) {
+      pushToast(errorMessage(err, `Charger ${serial} not found`), 'error');
+    }
+  }
+
   return (
     <div>
       <div className="toolbar">
@@ -119,7 +130,7 @@ export function ChargersPage() {
           />
         </div>
         <div className="chip-row">
-          {(['All', ...CHARGER_STATUSES] as const).map((s) => (
+          {(['All', ...ALL_CHARGER_STATUSES] as const).map((s) => (
             <div key={s} className={'chip' + (statusFilter === s ? ' active' : '')} onClick={() => list.setFilter('status', s)}>
               {s}
             </div>
@@ -170,6 +181,26 @@ export function ChargersPage() {
           <div style={{ marginBottom: 14 }}>
             <ChargerStatusBadge status={openCharger.status} />
           </div>
+          {(openCharger.replacedBySerial || openCharger.replacedFromSerial) && (
+            <div className="replace-links">
+              {openCharger.replacedBySerial && (
+                <div>
+                  <Icon name="arrowRight" size={13} /> Replaced by{' '}
+                  <span className="cell-link" onClick={() => openBySerial(openCharger.replacedBySerial!)}>
+                    {openCharger.replacedBySerial}
+                  </span>
+                </div>
+              )}
+              {openCharger.replacedFromSerial && (
+                <div>
+                  <Icon name="history" size={13} /> Replaces{' '}
+                  <span className="cell-link" onClick={() => openBySerial(openCharger.replacedFromSerial!)}>
+                    {openCharger.replacedFromSerial}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
           <div className="kv-grid">
             <div className="kv">
               <div className="k">Product Model</div>
@@ -260,6 +291,11 @@ export function ChargersPage() {
                 <Icon name="edit" size={14} /> Edit Charger
               </button>
             )}
+            {canEdit && openCharger.status !== 'Replaced' && (
+              <button className="btn btn-ghost" onClick={() => setModal('replace')}>
+                <Icon name="wrench" size={14} /> Replace Charger
+              </button>
+            )}
             {canDelete && (
               <button className="btn btn-danger" onClick={() => setModal('delete')}>
                 Delete
@@ -272,6 +308,9 @@ export function ChargersPage() {
       {modal === 'add' && <ChargerFormModal onClose={() => setModal(null)} onSaved={(ch) => setOpenCharger(ch)} />}
       {modal === 'edit' && openCharger && (
         <ChargerFormModal charger={openCharger} onClose={() => setModal(null)} onSaved={(ch) => setOpenCharger(ch)} />
+      )}
+      {modal === 'replace' && openCharger && (
+        <ReplaceChargerModal charger={openCharger} onClose={() => setModal(null)} onReplaced={(ch) => setOpenCharger(ch)} />
       )}
       {modal === 'delete' && openCharger && (
         <ConfirmDeleteModal

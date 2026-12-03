@@ -45,7 +45,8 @@ export async function changePassword(userId: string, currentPassword: string, ne
 
   const hash = await bcrypt.hash(newPassword, 10);
   await withTransaction(async (client) => {
-    await client.query(`UPDATE users SET password_hash = $1, password_changed_at = now(), updated_at = now() WHERE id = $2`, [hash, userId]);
+    // password_changed_at uses this server's clock, the same clock that stamps tokens (see requireAuth).
+    await client.query(`UPDATE users SET password_hash = $1, password_changed_at = $3, updated_at = now() WHERE id = $2`, [hash, userId, new Date()]);
     // Any reset links still out there are no longer needed.
     await client.query(`UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, [userId]);
   });
@@ -94,7 +95,7 @@ export async function resetPassword(token: string, newPassword: string): Promise
     );
     const row = rows[0];
     if (!row) throw ApiError.badRequest('This reset link is invalid or has expired. Request a new one.');
-    await client.query(`UPDATE users SET password_hash = $1, password_changed_at = now(), updated_at = now() WHERE id = $2`, [hash, row.user_id]);
+    await client.query(`UPDATE users SET password_hash = $1, password_changed_at = $3, updated_at = now() WHERE id = $2`, [hash, row.user_id, new Date()]);
     await client.query(`UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, [row.user_id]);
     return toAuthUser({ ...row, id: row.user_id });
   });

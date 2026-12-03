@@ -15,6 +15,8 @@ export interface Charger {
   location: string;
   address?: string;
   replacedFromSerial?: string | null;
+  /** Serial of the unit that replaced this one (status 'Replaced'). */
+  replacedBySerial?: string | null;
 }
 
 export interface ChargerModelDef {

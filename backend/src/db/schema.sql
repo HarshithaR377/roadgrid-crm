@@ -383,3 +383,10 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user ON password_reset_tokens (user_id) WHERE used_at IS NULL;
+
+-- ---------------------------------------------------------------------------
+-- Phase 9: charger replacement. A replaced unit keeps its row (and ticket history) with status
+-- 'Replaced'; the new unit points back at it through chargers.replaced_from_serial.
+-- (ADD VALUE inside the migration's transaction needs PostgreSQL 12+.)
+-- ---------------------------------------------------------------------------
+ALTER TYPE charger_status ADD VALUE IF NOT EXISTS 'Replaced';

@@ -71,9 +71,20 @@ export const TICKET_SOURCES: TicketSource[] = [
 
 export type ChargerType = 'AC' | 'DC';
 
-export type ChargerStatus = 'Online' | 'Offline' | 'Fault' | 'Under Maintenance';
+export type ChargerStatus = 'Online' | 'Offline' | 'Fault' | 'Under Maintenance' | 'Replaced';
 
+/** Statuses a user can pick when adding or editing a charger. */
 export const CHARGER_STATUSES: ChargerStatus[] = ['Online', 'Offline', 'Fault', 'Under Maintenance'];
+/** Every status, for filters. 'Replaced' is set only by the Replace Charger action. */
+export const ALL_CHARGER_STATUSES: ChargerStatus[] = [...CHARGER_STATUSES, 'Replaced'];
+
+export function chargerStatusTone(status: ChargerStatus): BadgeTone {
+  if (status === 'Online') return 'green';
+  if (status === 'Offline') return 'grey';
+  if (status === 'Fault') return 'red';
+  if (status === 'Replaced') return 'purple';
+  return 'amber';
+}
 
 export type WarrantyStatus = 'Active' | 'Expiring Soon' | 'Expired';
 

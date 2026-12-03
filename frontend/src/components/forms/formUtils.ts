@@ -12,7 +12,13 @@ export function required(value: string, label: string): string | undefined {
 
 /** ISO datetime from the API → value for <input type="date">. */
 export function toDateInput(iso: string | null | undefined): string {
-  return iso ? iso.slice(0, 10) : '';
+  if (!iso) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  // The API sends calendar dates as the UTC instant of local midnight (e.g. 1 Dec in IST is
+  // "2026-11-30T18:30:00.000Z"), so read the date in local time; slicing the string gave the day before.
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 /** Password rule shown in the forms — kept identical to the backend PASSWORD schema. */

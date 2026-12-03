@@ -1,4 +1,4 @@
-import { pool } from '../config/db';
+import { pool, withTransaction } from '../config/db';
 import { ApiError } from '../utils/ApiError';
 import type { Charger } from '../types';
 import { paged, type ListQuery, type Paged } from '../utils/listQuery';
@@ -19,8 +19,12 @@ function mapRow(row: any): Charger {
     location: row.location,
     address: row.address ?? row.location,
     replacedFromSerial: row.replaced_from_serial,
+    replacedBySerial: row.replaced_by_serial ?? null,
   };
 }
+
+/** The unit that replaced `ch` (newest, in case of a chain of corrections). */
+const REPLACED_BY_SQL = `(SELECT r.id FROM chargers r WHERE r.replaced_from_serial = ch.id ORDER BY r.created_at DESC LIMIT 1) AS replaced_by_serial`;
 
 /** Public sortBy names for GET /chargers → fixed SQL expressions. */
 export const CHARGER_SORTS: Record<string, string> = {
@@ -49,7 +53,7 @@ export async function getChargersPage(filters: ChargerFilters, list: ListQuery):
   const from = `FROM chargers ch LEFT JOIN customers c ON c.id = ch.customer_id ${where}`;
   const [count, rows] = await Promise.all([
     pool.query(`SELECT count(*)::int AS n ${from}`, values),
-    pool.query(`SELECT ch.* ${from} ORDER BY ${list.orderSql} ${list.limitSql}`, values),
+    pool.query(`SELECT ch.*, ${REPLACED_BY_SQL} ${from} ORDER BY ${list.orderSql} ${list.limitSql}`, values),
   ]);
   return paged(rows.rows.map(mapRow), count.rows[0].n, list);
 }
@@ -70,7 +74,7 @@ export function chargerWhere(filters: ChargerFilters): { where: string; values: 
 }
 
 export async function getChargerById(id: string): Promise<Charger> {
-  const { rows } = await pool.query(`SELECT * FROM chargers WHERE id = $1`, [id]);
+  const { rows } = await pool.query(`SELECT ch.*, ${REPLACED_BY_SQL} FROM chargers ch WHERE ch.id = $1`, [id]);
   if (!rows[0]) throw ApiError.notFound(`Charger ${id} not found`);
   return mapRow(rows[0]);
 }
@@ -121,6 +125,11 @@ export async function updateCharger(id: string, patch: Partial<CreateChargerInpu
   const end = patch.warrantyEnd ?? current.warrantyEnd;
   if (Date.parse(end) < Date.parse(start)) throw ApiError.badRequest('Warranty end must be on or after warranty start');
   if (patch.customerId && patch.customerId !== current.customerId) await assertCustomerExists(patch.customerId);
+  // 'Replaced' is only set by POST /chargers/:id/replace, and a replaced unit stays replaced.
+  if (patch.status !== undefined && patch.status !== current.status) {
+    if (current.status === 'Replaced') throw ApiError.conflict(`Charger ${id} was replaced${current.replacedBySerial ? ` by ${current.replacedBySerial}` : ''}; its status can't be changed`);
+    if (patch.status === 'Replaced') throw ApiError.badRequest('Use "Replace charger" to mark a charger as replaced');
+  }
   const colMap: Record<string, string> = {
     model: 'model', type: 'type', power: 'power', installDate: 'install_date',
     warrantyStart: 'warranty_start', warrantyEnd: 'warranty_end', firmware: 'firmware',
@@ -166,4 +175,84 @@ export async function deleteCharger(id: string): Promise<void> {
     throw ApiError.conflict(`Cannot delete charger ${id}: it has ${parts.join(', ')}.`);
   }
   await pool.query(`DELETE FROM chargers WHERE id = $1`, [id]);
+}
+
+// ===================== Replacement =====================
+
+export interface ReplaceChargerInput {
+  newSerial: string;
+  model?: string;
+  type?: 'AC' | 'DC';
+  power?: string;
+  firmware?: string;
+  /** YYYY-MM-DD; defaults to today. */
+  installDate?: string;
+  reason: string;
+}
+
+export interface ReplaceChargerResult {
+  oldCharger: Charger;
+  newCharger: Charger;
+  /** Raw rows before/after, for the audit log. */
+  rows: { oldBefore: Record<string, unknown>; oldAfter: Record<string, unknown>; created: Record<string, unknown> };
+}
+
+function todayYmd(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Swaps a faulty unit for a new one at the same site, in one transaction:
+ *  - the new charger gets the old one's customer, location and address, status Online, and
+ *    replaced_from_serial = old serial; model / type / power / firmware default to the old unit's;
+ *  - the old charger keeps its row and ticket history and becomes status 'Replaced'.
+ *
+ * Warranty: the replacement carries over the REMAINING warranty of the unit it replaces — it is
+ * covered from its install date until the old unit's warranty end date (a swap does not start a new
+ * warranty period). If the old warranty had already ended, the new unit starts out of warranty
+ * (warranty end = install date); edit the charger afterwards if a fresh warranty was agreed.
+ */
+export async function replaceCharger(oldId: string, input: ReplaceChargerInput): Promise<ReplaceChargerResult> {
+  const installDate = input.installDate ?? todayYmd();
+  const rows = await withTransaction(async (client) => {
+    const old = await client.query(`SELECT to_jsonb(ch) AS row FROM chargers ch WHERE ch.id = $1 FOR UPDATE`, [oldId]);
+    const oldBefore = old.rows[0]?.row as Record<string, any> | undefined;
+    if (!oldBefore) throw ApiError.notFound(`Charger ${oldId} not found`);
+    if (oldBefore.status === 'Replaced') throw ApiError.conflict(`Charger ${oldId} has already been replaced`);
+    if (input.newSerial === oldId) throw ApiError.badRequest('The new serial number must be different from the old one');
+    const dup = await client.query(`SELECT 1 FROM chargers WHERE id = $1`, [input.newSerial]);
+    if (dup.rows[0]) throw ApiError.conflict(`A charger with serial ${input.newSerial} already exists`);
+    if (installDate < String(oldBefore.install_date)) {
+      throw ApiError.badRequest(`Install date can't be before the old unit's install date (${oldBefore.install_date})`);
+    }
+
+    const created = await client.query(
+      `INSERT INTO chargers
+         (id, model, type, power, install_date, warranty_start, warranty_end, firmware, status,
+          last_maintenance, customer_id, location, address, replaced_from_serial)
+       VALUES ($1, $2, $3, $4, $5::date, $5::date, GREATEST($6::date, $5::date), $7, 'Online', NULL, $8, $9, $10, $11)
+       RETURNING to_jsonb(chargers.*) AS row`,
+      [
+        input.newSerial,
+        input.model ?? oldBefore.model,
+        input.type ?? oldBefore.type,
+        input.power ?? oldBefore.power,
+        installDate,
+        oldBefore.warranty_end,
+        input.firmware ?? oldBefore.firmware,
+        oldBefore.customer_id,
+        oldBefore.location,
+        oldBefore.address,
+        oldId,
+      ],
+    );
+    const oldAfter = await client.query(
+      `UPDATE chargers SET status = 'Replaced', updated_at = now() WHERE id = $1 RETURNING to_jsonb(chargers.*) AS row`,
+      [oldId],
+    );
+    return { oldBefore, oldAfter: oldAfter.rows[0].row, created: created.rows[0].row };
+  });
+  const [oldCharger, newCharger] = await Promise.all([getChargerById(oldId), getChargerById(input.newSerial)]);
+  return { oldCharger, newCharger, rows };
 }

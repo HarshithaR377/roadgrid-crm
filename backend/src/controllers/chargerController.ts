@@ -6,7 +6,7 @@ import * as chargerService from '../services/chargerService';
 import { parseListQuery } from '../utils/listQuery';
 import { parseFormat, sendExport } from '../utils/exportWriter';
 import * as exportService from '../services/exportService';
-import { actorFrom, audited } from '../services/auditService';
+import { actorFrom, audited, diffRows, recordAudit } from '../services/auditService';
 
 const isoDate = z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Must be a valid date');
 
@@ -36,11 +36,26 @@ const createSchema = baseSchema.refine((c) => Date.parse(c.warrantyEnd) >= Date.
   path: ['warrantyEnd'],
 });
 // The serial number can't be changed by an update; the warranty window is re-checked in the service.
-const updateSchema = baseSchema.omit({ id: true }).partial();
+// 'Replaced' is accepted only so an edit form can send a replaced unit's status back unchanged;
+// the service refuses any actual change to or from 'Replaced'.
+const updateSchema = baseSchema
+  .omit({ id: true })
+  .extend({ status: z.enum(['Online', 'Offline', 'Fault', 'Under Maintenance', 'Replaced']).optional() })
+  .partial();
+
+const replaceSchema = z.object({
+  newSerial: baseSchema.shape.id,
+  model: z.string().trim().min(1).max(120).optional(),
+  type: z.enum(['AC', 'DC']).optional(),
+  power: z.string().trim().min(1).max(40).optional(),
+  firmware: z.string().trim().min(1).max(40).optional(),
+  installDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').refine((v) => !Number.isNaN(Date.parse(v)), 'Must be a valid date').optional(),
+  reason: z.string().trim().min(3, 'Give a short reason').max(500),
+});
 
 const filterSchema = z.object({
   q: z.string().max(200).optional(),
-  status: z.enum(['Online', 'Offline', 'Fault', 'Under Maintenance']).optional(),
+  status: z.enum(['Online', 'Offline', 'Fault', 'Under Maintenance', 'Replaced']).optional(),
   customerId: z.string().max(40).optional(),
 });
 
@@ -93,4 +108,34 @@ export const remove = asyncHandler(async (req: Request, res: Response) => {
     chargerService.deleteCharger(req.params.id),
   );
   res.status(204).end();
+});
+
+/**
+ * POST /chargers/:id/replace (ADMIN, SUPPORT_AGENT) — creates the replacement unit and marks this one
+ * Replaced in one transaction, then writes an audit entry for each.
+ */
+export const replace = asyncHandler(async (req: Request, res: Response) => {
+  const parsed = replaceSchema.safeParse(req.body);
+  if (!parsed.success) throw ApiError.badRequest('Invalid replacement', parsed.error.flatten());
+  const result = await chargerService.replaceCharger(req.params.id, parsed.data);
+  const actor = actorFrom(req.user);
+  await recordAudit({
+    entityType: 'charger',
+    entityId: result.newCharger.id,
+    action: 'create',
+    actor,
+    changes: { ...diffRows(null, result.rows.created), reason: { from: null, to: parsed.data.reason } },
+  });
+  await recordAudit({
+    entityType: 'charger',
+    entityId: result.oldCharger.id,
+    action: 'replace',
+    actor,
+    changes: {
+      ...diffRows(result.rows.oldBefore, result.rows.oldAfter),
+      replaced_by: { from: null, to: result.newCharger.id },
+      reason: { from: null, to: parsed.data.reason },
+    },
+  });
+  res.status(201).json({ oldCharger: result.oldCharger, newCharger: result.newCharger });
 });
