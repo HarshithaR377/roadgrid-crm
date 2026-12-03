@@ -17,6 +17,7 @@ import { WarrantyPage } from '@/pages/WarrantyPage';
 import { ServiceHistoryPage } from '@/pages/ServiceHistoryPage';
 import { ReportsPage } from '@/pages/ReportsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
+import { AuditLogPage } from '@/pages/AuditLogPage';
 
 function AuthenticatedApp() {
   const { user, loading } = useAuth();
@@ -42,6 +43,7 @@ function AuthenticatedApp() {
               <Route path="/history" element={<ServiceHistoryPage />} />
               <Route path="/reports" element={<ReportsPage />} />
               <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/audit-log" element={<AuditLogPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Route>
           </Routes>

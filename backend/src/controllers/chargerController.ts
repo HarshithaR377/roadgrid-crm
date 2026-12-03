@@ -4,6 +4,7 @@ import { asyncHandler } from '../middleware/errorHandler';
 import { ApiError } from '../utils/ApiError';
 import * as chargerService from '../services/chargerService';
 import { parseListQuery } from '../utils/listQuery';
+import { actorFrom, audited } from '../services/auditService';
 
 const isoDate = z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Must be a valid date');
 
@@ -55,16 +56,26 @@ export const getOne = asyncHandler(async (req: Request, res: Response) => {
 export const create = asyncHandler(async (req: Request, res: Response) => {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid charger payload', parsed.error.flatten());
-  res.status(201).json(await chargerService.createCharger(parsed.data));
+  const charger = await audited(
+    { entityType: 'charger', action: 'create', actor: actorFrom(req.user), entityId: null, idOf: (c) => c.id },
+    () => chargerService.createCharger(parsed.data),
+  );
+  res.status(201).json(charger);
 });
 
 export const update = asyncHandler(async (req: Request, res: Response) => {
   const parsed = updateSchema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid charger payload', parsed.error.flatten());
-  res.json(await chargerService.updateCharger(req.params.id, parsed.data));
+  res.json(
+    await audited({ entityType: 'charger', action: 'update', actor: actorFrom(req.user), entityId: req.params.id }, () =>
+      chargerService.updateCharger(req.params.id, parsed.data),
+    ),
+  );
 });
 
 export const remove = asyncHandler(async (req: Request, res: Response) => {
-  await chargerService.deleteCharger(req.params.id);
+  await audited({ entityType: 'charger', action: 'delete', actor: actorFrom(req.user), entityId: req.params.id }, () =>
+    chargerService.deleteCharger(req.params.id),
+  );
   res.status(204).end();
 });

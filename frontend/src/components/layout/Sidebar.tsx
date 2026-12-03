@@ -1,11 +1,15 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { Icon, type IconName } from '@/components/common/Icon';
+import { useAuth } from '@/context/AuthContext';
+import type { UserRole } from '@/services/authService';
 
 interface NavItem {
   to: string;
   label: string;
   icon: IconName;
+  /** Only these roles see the item (the backend enforces the same rule). */
+  roles?: UserRole[];
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -17,6 +21,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/warranty', label: 'Warranty', icon: 'warranty' },
   { to: '/history', label: 'Service History', icon: 'history' },
   { to: '/reports', label: 'Reports', icon: 'reports' },
+  { to: '/audit-log', label: 'Audit Log', icon: 'file', roles: ['ADMIN', 'MANAGER'] },
   { to: '/settings', label: 'Settings', icon: 'settings' },
 ];
 
@@ -26,6 +31,8 @@ interface SidebarProps {
 }
 
 export function Sidebar({ collapsed, setCollapsed }: SidebarProps) {
+  const { user } = useAuth();
+  const items = NAV_ITEMS.filter((item) => !item.roles || (user && item.roles.includes(user.role)));
   return (
     <div className={`sidebar${collapsed ? ' collapsed' : ''}`}>
       <div className="sidebar-head">
@@ -41,7 +48,7 @@ export function Sidebar({ collapsed, setCollapsed }: SidebarProps) {
         <Icon name={collapsed ? 'chevronRight' : 'chevronLeft'} size={15} />
       </button>
       <div className="sidebar-nav">
-        {NAV_ITEMS.map((item) => (
+        {items.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}

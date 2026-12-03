@@ -7,6 +7,7 @@ import { parseSingleUpload } from '../middleware/upload';
 import { SLA_FILTERS } from '../utils/sla';
 import { getTicketNotificationLog } from '../notifications/notificationService';
 import { parseListQuery } from '../utils/listQuery';
+import { actorFrom, audited } from '../services/auditService';
 
 const SLA_FILTER = z.enum(SLA_FILTERS);
 
@@ -88,7 +89,11 @@ export const notifications = asyncHandler(async (req: Request, res: Response) =>
 export const create = asyncHandler(async (req: Request, res: Response) => {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid ticket payload', parsed.error.flatten());
-  res.status(201).json(await ticketService.createTicket(parsed.data));
+  const ticket = await audited(
+    { entityType: 'ticket', action: 'create', actor: actorFrom(req.user), entityId: null, idOf: (t) => t.id },
+    () => ticketService.createTicket(parsed.data),
+  );
+  res.status(201).json(ticket);
 });
 
 export const update = asyncHandler(async (req: Request, res: Response) => {
@@ -99,11 +104,11 @@ export const update = asyncHandler(async (req: Request, res: Response) => {
   if (touchesDetails && !['ADMIN', 'SUPPORT_AGENT', 'MANAGER'].includes(req.user!.role)) {
     throw ApiError.forbidden('Only admins, support agents and managers can edit ticket details');
   }
-  res.json(await ticketService.updateTicket(req.params.id, parsed.data, req.user?.name));
+  res.json(await audited({ entityType: 'ticket', action: 'update', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.updateTicket(req.params.id, parsed.data, req.user?.name)));
 });
 
 export const remove = asyncHandler(async (req: Request, res: Response) => {
-  await ticketService.deleteTicket(req.params.id);
+  await audited({ entityType: 'ticket', action: 'delete', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.deleteTicket(req.params.id));
   res.status(204).end();
 });
 
@@ -111,7 +116,7 @@ export const assign = asyncHandler(async (req: Request, res: Response) => {
   const schema = z.object({ engineerId: z.string().min(1) });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('engineerId is required', parsed.error.flatten());
-  res.json(await ticketService.assignEngineer(req.params.id, parsed.data.engineerId, req.user?.id));
+  res.json(await audited({ entityType: 'ticket', action: 'assign', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.assignEngineer(req.params.id, parsed.data.engineerId, req.user?.id)));
 });
 
 export const comment = asyncHandler(async (req: Request, res: Response) => {
@@ -143,7 +148,7 @@ export const serviceNote = asyncHandler(async (req: Request, res: Response) => {
   const schema = z.object({ diagnosis: z.string(), rootCause: z.string(), actionTaken: z.string() });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid service note payload', parsed.error.flatten());
-  res.json(await ticketService.saveServiceNote(req.params.id, parsed.data));
+  res.json(await audited({ entityType: 'ticket', action: 'update', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.saveServiceNote(req.params.id, parsed.data)));
 });
 
 export const escalate = asyncHandler(async (req: Request, res: Response) => {
@@ -155,16 +160,16 @@ export const escalate = asyncHandler(async (req: Request, res: Response) => {
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid escalation payload', parsed.error.flatten());
-  res.json(await ticketService.escalateTicket(req.params.id, parsed.data));
+  res.json(await audited({ entityType: 'ticket', action: 'escalate', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.escalateTicket(req.params.id, parsed.data)));
 });
 
 export const resolve = asyncHandler(async (req: Request, res: Response) => {
   await assertAccessible(req, req.params.id);
-  res.json(await ticketService.resolveTicket(req.params.id));
+  res.json(await audited({ entityType: 'ticket', action: 'resolve', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.resolveTicket(req.params.id)));
 });
 
 export const close = asyncHandler(async (req: Request, res: Response) => {
-  res.json(await ticketService.closeTicket(req.params.id));
+  res.json(await audited({ entityType: 'ticket', action: 'close', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.closeTicket(req.params.id)));
 });
 
 export const status = asyncHandler(async (req: Request, res: Response) => {
@@ -172,7 +177,7 @@ export const status = asyncHandler(async (req: Request, res: Response) => {
   const schema = z.object({ status: STATUS });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid status payload', parsed.error.flatten());
-  res.json(await ticketService.changeTicketStatus(req.params.id, parsed.data.status));
+  res.json(await audited({ entityType: 'ticket', action: 'status_change', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.changeTicketStatus(req.params.id, parsed.data.status)));
 });
 
 export const priority = asyncHandler(async (req: Request, res: Response) => {
@@ -180,7 +185,7 @@ export const priority = asyncHandler(async (req: Request, res: Response) => {
   const schema = z.object({ priority: PRIORITY });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid priority payload', parsed.error.flatten());
-  res.json(await ticketService.changeTicketPriority(req.params.id, parsed.data.priority));
+  res.json(await audited({ entityType: 'ticket', action: 'priority_change', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.changeTicketPriority(req.params.id, parsed.data.priority)));
 });
 
 export const communicate = asyncHandler(async (req: Request, res: Response) => {

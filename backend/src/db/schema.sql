@@ -345,3 +345,24 @@ CREATE INDEX IF NOT EXISTS idx_customers_company ON customers (company);
 CREATE INDEX IF NOT EXISTS idx_chargers_install_date ON chargers (install_date);
 CREATE INDEX IF NOT EXISTS idx_chargers_last_maintenance ON chargers (last_maintenance);
 CREATE INDEX IF NOT EXISTS idx_chargers_replaced_from ON chargers (replaced_from_serial) WHERE replaced_from_serial IS NOT NULL;
+
+-- ---------------------------------------------------------------------------
+-- Phase 6: audit trail. One row per create/update/delete/status change, with only the changed
+-- columns in `changes` ({ column: { from, to } }). Password hashes are never stored.
+-- actor_name/actor_role are copied at write time so the log still reads correctly after a user
+-- is renamed or deactivated.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id            BIGSERIAL PRIMARY KEY,
+  entity_type   TEXT NOT NULL CHECK (entity_type IN ('customer', 'charger', 'ticket', 'user')),
+  entity_id     TEXT NOT NULL,
+  action        TEXT NOT NULL,
+  actor_user_id UUID NULL REFERENCES users (id) ON DELETE SET NULL,
+  actor_name    TEXT NOT NULL DEFAULT 'System',
+  actor_role    user_role NULL,
+  changes       JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_entity  ON audit_logs (entity_type, entity_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_actor   ON audit_logs (actor_user_id, created_at DESC);

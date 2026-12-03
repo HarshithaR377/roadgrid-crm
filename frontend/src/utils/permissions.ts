@@ -18,6 +18,11 @@ export function canEditTicketDetails(role: UserRole | undefined): boolean {
   return role === 'ADMIN' || role === 'SUPPORT_AGENT' || role === 'MANAGER';
 }
 
+/** See the audit log and record change history (GET /audit-logs). */
+export function canViewAudit(role: UserRole | undefined): boolean {
+  return role === 'ADMIN' || role === 'MANAGER';
+}
+
 /** Turns any thrown value into a message for a toast. */
 export function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { asyncHandler } from '../middleware/errorHandler';
 import { ApiError } from '../utils/ApiError';
 import * as userService from '../services/userService';
+import { actorFrom, audited } from '../services/auditService';
 
 const ROLE = z.enum(['ADMIN', 'SUPPORT_AGENT', 'ENGINEER', 'MANAGER']);
 
@@ -44,17 +45,29 @@ export const list = asyncHandler(async (_req: Request, res: Response) => {
 export const create = asyncHandler(async (req: Request, res: Response) => {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid user payload', parsed.error.flatten());
-  res.status(201).json(await userService.createUser(parsed.data));
+  const user = await audited(
+    { entityType: 'user', action: 'create', actor: actorFrom(req.user), entityId: null, idOf: (u) => u.id },
+    () => userService.createUser(parsed.data),
+  );
+  res.status(201).json(user);
 });
 
 export const update = asyncHandler(async (req: Request, res: Response) => {
   const id = parseId(req);
   const parsed = updateSchema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid user payload', parsed.error.flatten());
-  res.json(await userService.updateUser(id, parsed.data, req.user!.id));
+  res.json(
+    await audited({ entityType: 'user', action: 'update', actor: actorFrom(req.user), entityId: id }, () =>
+      userService.updateUser(id, parsed.data, req.user!.id),
+    ),
+  );
 });
 
 export const deactivate = asyncHandler(async (req: Request, res: Response) => {
   const id = parseId(req);
-  res.json(await userService.deactivateUser(id, req.user!.id));
+  res.json(
+    await audited({ entityType: 'user', action: 'deactivate', actor: actorFrom(req.user), entityId: id }, () =>
+      userService.deactivateUser(id, req.user!.id),
+    ),
+  );
 });

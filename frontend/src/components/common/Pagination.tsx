@@ -10,16 +10,19 @@ interface PaginationProps {
   onPageSizeChange: (size: number) => void;
   /** Singular noun for the count, e.g. "ticket". */
   noun?: string;
+  /** Plural when it isn't noun + "s", e.g. "entries". */
+  nounPlural?: string;
 }
 
-export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChange, noun = 'record' }: PaginationProps) {
+export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChange, noun = 'record', nounPlural }: PaginationProps) {
+  const plural = nounPlural ?? `${noun}s`;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(total, page * pageSize);
   return (
     <div className="pagination">
       <span>
-        {total === 0 ? `No ${noun}s` : `${from}–${to} of ${total} ${noun}${total === 1 ? '' : 's'}`}
+        {total === 0 ? `No ${plural}` : `${from}–${to} of ${total} ${total === 1 ? noun : plural}`}
       </span>
       <span className="pg-spacer" />
       <label>

@@ -16,7 +16,8 @@ import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { deleteCharger, getChargersPage } from '@/services/chargerService';
-import { canEditRecords, isAdmin } from '@/utils/permissions';
+import { canEditRecords, canViewAudit, isAdmin } from '@/utils/permissions';
+import { AuditHistory } from '@/components/common/AuditHistory';
 import { DataTable, type DataTableColumn } from '@/components/common/DataTable';
 import { Pagination } from '@/components/common/Pagination';
 import { usePagedFetch, useListState } from '@/hooks/useListState';
@@ -241,6 +242,13 @@ export function ChargersPage() {
               )}
             </tbody>
           </table>
+          {canViewAudit(user?.role) && (
+            <>
+              <div className="divider" />
+              <div className="panel-title">Change History</div>
+              <AuditHistory entityType="charger" entityId={openCharger.id} />
+            </>
+          )}
           <div className="detail-actions">
             <button className="btn btn-primary" onClick={() => openRaiseTicket(openCharger.id)}>
               <Icon name="plus" size={14} /> Raise Complaint for this Charger

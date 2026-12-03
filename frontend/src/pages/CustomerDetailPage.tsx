@@ -15,9 +15,10 @@ import { ChargerFormModal } from '@/components/forms/ChargerFormModal';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { deleteCustomer } from '@/services/customerService';
-import { canEditRecords, isAdmin } from '@/utils/permissions';
+import { canEditRecords, canViewAudit, isAdmin } from '@/utils/permissions';
+import { AuditHistory } from '@/components/common/AuditHistory';
 
-type TabKey = 'overview' | 'chargers' | 'tickets' | 'service' | 'warranty' | 'activity';
+type TabKey = 'overview' | 'chargers' | 'tickets' | 'service' | 'warranty' | 'activity' | 'history';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'overview', label: 'Overview' },
@@ -26,6 +27,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'service', label: 'Service History' },
   { key: 'warranty', label: 'Warranty' },
   { key: 'activity', label: 'Activity' },
+  { key: 'history', label: 'History' },
 ];
 
 export function CustomerDetailPage() {
@@ -104,7 +106,7 @@ export function CustomerDetailPage() {
         </ConfirmDeleteModal>
       )}
       <div className="tabs">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t.key !== 'history' || canViewAudit(user?.role)).map((t) => (
           <div key={t.key} className={'tab' + (tab === t.key ? ' active' : '')} onClick={() => setTab(t.key)}>
             {t.label}
           </div>
@@ -289,6 +291,12 @@ export function CustomerDetailPage() {
       {tab === 'activity' && (
         <div className="card card-pad">
           <CrossTicketTimeline events={customerTickets.flatMap((t) => t.timeline.map((ev) => ({ ...ev, ticketId: t.id })))} />
+        </div>
+      )}
+
+      {tab === 'history' && canViewAudit(user?.role) && (
+        <div className="card card-pad">
+          <AuditHistory entityType="customer" entityId={customer.id} />
         </div>
       )}
     </div>

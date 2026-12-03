@@ -4,6 +4,7 @@ import { asyncHandler } from '../middleware/errorHandler';
 import { ApiError } from '../utils/ApiError';
 import * as customerService from '../services/customerService';
 import { parseListQuery } from '../utils/listQuery';
+import { actorFrom, audited } from '../services/auditService';
 
 const createSchema = z.object({
   id: z.string().trim().min(1).max(40).optional(),
@@ -35,16 +36,26 @@ export const getOne = asyncHandler(async (req: Request, res: Response) => {
 export const create = asyncHandler(async (req: Request, res: Response) => {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid customer payload', parsed.error.flatten());
-  res.status(201).json(await customerService.createCustomer(parsed.data));
+  const customer = await audited(
+    { entityType: 'customer', action: 'create', actor: actorFrom(req.user), entityId: null, idOf: (c) => c.id },
+    () => customerService.createCustomer(parsed.data),
+  );
+  res.status(201).json(customer);
 });
 
 export const update = asyncHandler(async (req: Request, res: Response) => {
   const parsed = updateSchema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid customer payload', parsed.error.flatten());
-  res.json(await customerService.updateCustomer(req.params.id, parsed.data));
+  res.json(
+    await audited({ entityType: 'customer', action: 'update', actor: actorFrom(req.user), entityId: req.params.id }, () =>
+      customerService.updateCustomer(req.params.id, parsed.data),
+    ),
+  );
 });
 
 export const remove = asyncHandler(async (req: Request, res: Response) => {
-  await customerService.deleteCustomer(req.params.id);
+  await audited({ entityType: 'customer', action: 'delete', actor: actorFrom(req.user), entityId: req.params.id }, () =>
+    customerService.deleteCustomer(req.params.id),
+  );
   res.status(204).end();
 });

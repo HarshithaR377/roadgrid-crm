@@ -380,3 +380,11 @@ table.data-table th.sorted .sort-arrow{ opacity:1; }
 .pagination select{ padding:4px 6px; font-size:12px; }
 .pagination .pg-btns{ display:flex; gap:4px; }
 .table-loading{ opacity:.55; transition:opacity .15s; }
+
+/* ---------- Audit log (Phase 6) ---------- */
+.audit-list { display: flex; flex-direction: column; gap: 10px; }
+.audit-item { border: 1px solid var(--line, #e5e7eb); border-radius: 10px; padding: 10px 12px; }
+.audit-head { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 6px; flex-wrap: wrap; }
+.audit-changes { font-size: 12.5px; line-height: 1.6; word-break: break-word; }
+.audit-field { color: var(--ink-faint, #6b7280); }
+.audit-from { text-decoration: line-through; color: var(--ink-faint, #6b7280); }

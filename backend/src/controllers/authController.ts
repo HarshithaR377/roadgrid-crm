@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { asyncHandler } from '../middleware/errorHandler';
 import * as authService from '../services/authService';
 import { ApiError } from '../utils/ApiError';
+import { actorFrom, audited } from '../services/auditService';
 
 const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
 const registerSchema = z.object({
@@ -23,7 +24,10 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
 export const register = asyncHandler(async (req: Request, res: Response) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid registration payload', parsed.error.flatten());
-  const user = await authService.register(parsed.data);
+  const user = await audited(
+    { entityType: 'user', action: 'create', actor: actorFrom(req.user), entityId: null, idOf: (u) => u.id },
+    () => authService.register(parsed.data),
+  );
   res.status(201).json(user);
 });
 
