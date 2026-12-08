@@ -3,14 +3,7 @@
 
 export type Priority = 'Low' | 'Medium' | 'High' | 'Critical';
 
-export type TicketStatus =
-  | 'New'
-  | 'Assigned'
-  | 'In Progress'
-  | 'Waiting for Customer'
-  | 'Escalated'
-  | 'Resolved'
-  | 'Closed';
+export type TicketStatus = 'New' | 'Assigned' | 'In Progress' | 'Resolved';
 
 export type ComplaintCategory =
   | 'Charger Not Working'
@@ -44,6 +37,7 @@ export type EscalationLevel =
   | 'Level 2 – Senior Engineer'
   | 'Level 3 – Technical Team'
   | 'Level 4 – Management';
+/** New customer updates go by Email only; SMS/WhatsApp remain so older history rows still read. */
 export type CommunicationChannel = 'SMS' | 'Email' | 'WhatsApp';
 export type TroubleshootResult = 'Passed' | 'Failed' | 'Not Applicable' | 'Pending';
 export type AttachmentType = 'photo' | 'video' | 'doc' | 'image';

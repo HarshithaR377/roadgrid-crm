@@ -120,10 +120,7 @@ export function statusTone(status: string): string {
     New: 'blue',
     Assigned: 'purple',
     'In Progress': 'amber',
-    'Waiting for Customer': 'grey',
-    Escalated: 'red',
     Resolved: 'green',
-    Closed: 'darkgrey',
   };
   return map[status] ?? 'grey';
 }

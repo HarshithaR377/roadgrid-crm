@@ -15,7 +15,7 @@ import { TroubleshootingPanel } from '@/components/tickets/TroubleshootingPanel'
 import { CommunicationPanel } from '@/components/tickets/CommunicationPanel';
 import { NotificationLogPanel } from '@/components/tickets/NotificationLogPanel';
 import type { Ticket } from '@/types/ticket';
-import type { CommunicationChannel, EscalationLevel, Priority, TicketStatus, TroubleshootResult } from '@/types/common';
+import type { EscalationLevel, Priority, TicketStatus, TroubleshootResult } from '@/types/common';
 import { ESCALATION_LEVELS, PRIORITIES, TICKET_STATUSES } from '@/types/common';
 import { fmtDateTime } from '@/utils/date';
 import { priorityTone, slaBadgeTone, slaStatus, statusTone } from '@/utils/ticketHelpers';
@@ -24,7 +24,6 @@ import {
   assignEngineer,
   changeTicketPriority,
   changeTicketStatus,
-  closeTicket,
   escalateTicket,
   resolveTicket,
   saveServiceNote,
@@ -35,12 +34,12 @@ import {
   uploadAttachment,
 } from '@/services/ticketService';
 import { UPLOAD_ACCEPT, UPLOAD_ROLES, fmtBytes, validateUploadFile } from '@/utils/attachments';
-import { canEditTicketDetails, errorMessage as errorText, isAdmin } from '@/utils/permissions';
+import { canEditTicketDetails, canSendCustomerUpdates, errorMessage as errorText, isAdmin } from '@/utils/permissions';
 import { EditTicketModal } from '@/components/tickets/EditTicketModal';
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal';
 
 type TabKey = 'history' | 'troubleshooting' | 'communication' | 'notifications';
-type ModalKey = 'assign' | 'priority' | 'status' | 'comment' | 'attach' | 'escalate' | 'resolve' | 'close' | 'edit' | 'delete' | null;
+type ModalKey = 'assign' | 'priority' | 'status' | 'comment' | 'attach' | 'escalate' | 'resolve' | 'edit' | 'delete' | null;
 
 interface ActionDef {
   key: Exclude<ModalKey, null>;
@@ -200,14 +199,6 @@ export function TicketDetailPage() {
     pushToast(`${ticket.id} marked as Resolved`);
   }
 
-  async function doCloseTicket() {
-    if (!ticket) return;
-    const updated = await closeTicket(ticket.id);
-    await afterMutation(updated);
-    setModal(null);
-    pushToast(`${ticket.id} closed`);
-  }
-
   async function updateTroubleshootStep(i: number, result: TroubleshootResult) {
     if (!ticket) return;
     const updated = await updateTroubleshootingStep(ticket.id, i, result);
@@ -221,11 +212,18 @@ export function TicketDetailPage() {
     pushToast('Service note saved');
   }
 
-  async function handleSendCommunication(channel: CommunicationChannel, message: string) {
-    if (!ticket) return;
-    const updated = await sendCommunication(ticket.id, channel, message);
-    setTicket(updated);
-    pushToast(`Update sent via ${channel}`);
+  /** Resolves true when the email went out; failures are shown as a toast and the message is kept. */
+  async function handleSendCommunication(message: string): Promise<boolean> {
+    if (!ticket) return false;
+    try {
+      const updated = await sendCommunication(ticket.id, message);
+      setTicket(updated);
+      pushToast(`Update emailed to ${customer?.email || 'the customer'}`);
+      return true;
+    } catch (err) {
+      pushToast(errorText(err, 'The update could not be sent'), 'error');
+      return false;
+    }
   }
 
   const ALL_ACTIONS: ActionDef[] = [
@@ -234,9 +232,8 @@ export function TicketDetailPage() {
     { key: 'status', label: 'Change Status', icon: 'checkCircle' },
     { key: 'comment', label: 'Add Follow-up Remark', icon: 'edit' },
     { key: 'attach', label: 'Upload Attachment', icon: 'paperclip', disabled: !canUpload },
-    { key: 'escalate', label: 'Escalate', icon: 'alert', disabled: ticket.status === 'Closed' },
-    { key: 'resolve', label: 'Mark Resolved', icon: 'checkCircle', disabled: ['Resolved', 'Closed'].includes(ticket.status) },
-    { key: 'close', label: 'Close Ticket', icon: 'close', disabled: ticket.status !== 'Resolved' },
+    { key: 'escalate', label: 'Escalate', icon: 'alert', disabled: ticket.status === 'Resolved' },
+    { key: 'resolve', label: 'Mark Resolved', icon: 'checkCircle', disabled: ticket.status === 'Resolved' },
     { key: 'edit', label: 'Edit Details', icon: 'edit', hidden: !canEditTicketDetails(user?.role) },
     { key: 'delete', label: 'Delete Ticket', icon: 'alert', hidden: !isAdmin(user?.role) },
   ];
@@ -350,7 +347,15 @@ export function TicketDetailPage() {
             <TroubleshootingPanel ticket={ticket} onUpdateStep={updateTroubleshootStep} onSaveDiagnosis={saveDiagnosis} />
           )}
 
-          {tab === 'communication' && <CommunicationPanel ticket={ticket} onSend={handleSendCommunication} />}
+          {tab === 'communication' && (
+            <CommunicationPanel
+              key={ticket.status}
+              ticket={ticket}
+              customerEmail={customer?.email}
+              canSend={canSendCustomerUpdates(user?.role)}
+              onSend={handleSendCommunication}
+            />
+          )}
 
           {tab === 'notifications' && <NotificationLogPanel ticket={ticket} />}
         </div>
@@ -524,7 +529,7 @@ export function TicketDetailPage() {
       {modal === 'resolve' && (
         <ActionModal title="Mark Ticket Resolved" onClose={() => setModal(null)} onConfirm={doMarkResolved} confirmLabel="Mark Resolved">
           <div className="cell-sub" style={{ marginBottom: 10 }}>
-            This will move {ticket.id} to <b>Resolved</b> and notify the customer via WhatsApp. Make sure diagnosis and action taken are recorded under
+            This will move {ticket.id} to <b>Resolved</b> and email the customer automatically. Make sure diagnosis and action taken are recorded under
             Troubleshooting.
           </div>
           <div className="kv-grid">
@@ -537,12 +542,6 @@ export function TicketDetailPage() {
               <div className="v">{ticket.actionTaken || 'Not recorded yet'}</div>
             </div>
           </div>
-        </ActionModal>
-      )}
-
-      {modal === 'close' && (
-        <ActionModal title="Close Ticket" onClose={() => setModal(null)} onConfirm={doCloseTicket} confirmLabel="Close Ticket">
-          <div className="cell-sub">Confirm that the customer has verified the resolution before closing {ticket.id}.</div>
         </ActionModal>
       )}
 
@@ -572,7 +571,7 @@ export function TicketDetailPage() {
         >
           <div className="cell-sub">
             Permanently delete <b>{ticket.id}</b> with its timeline, comments, troubleshooting, attachments and service-history entry? This
-            cannot be undone. To keep the record, close the ticket instead.
+            cannot be undone. To keep the record, mark the ticket Resolved instead.
           </div>
         </ConfirmDeleteModal>
       )}

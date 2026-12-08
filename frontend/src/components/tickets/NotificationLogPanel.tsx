@@ -12,6 +12,7 @@ const TYPE_LABEL: Record<NotificationType, string> = {
   TICKET_CREATED: 'Ticket created',
   TICKET_ASSIGNED: 'Ticket assigned',
   TICKET_RESOLVED: 'Ticket resolved',
+  TICKET_UPDATE: 'Customer update',
   SLA_AT_RISK: 'SLA at risk',
   SLA_OVERDUE: 'SLA overdue',
 };
@@ -58,7 +59,7 @@ export function NotificationLogPanel({ ticket }: { ticket: Ticket }) {
         </button>
       </div>
       <div className="cell-sub" style={{ marginBottom: 10 }}>
-        Emails sent automatically when the ticket is created, assigned or resolved, and SLA alerts.
+        Every email for this ticket: automatic customer emails when it is created and resolved, the engineer's assignment email, updates sent from the Communication tab, and SLA alerts.
       </div>
 
       {error && <div className="empty-state" style={{ padding: 16, color: 'var(--red)' }}>Could not load notifications: {error}</div>}

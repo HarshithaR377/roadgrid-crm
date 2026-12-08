@@ -4,24 +4,12 @@ export type Priority = 'Low' | 'Medium' | 'High' | 'Critical';
 
 export const PRIORITIES: Priority[] = ['Low', 'Medium', 'High', 'Critical'];
 
-export type TicketStatus =
-  | 'New'
-  | 'Assigned'
-  | 'In Progress'
-  | 'Waiting for Customer'
-  | 'Escalated'
-  | 'Resolved'
-  | 'Closed';
+export type TicketStatus = 'New' | 'Assigned' | 'In Progress' | 'Resolved';
 
-export const TICKET_STATUSES: TicketStatus[] = [
-  'New',
-  'Assigned',
-  'In Progress',
-  'Waiting for Customer',
-  'Escalated',
-  'Resolved',
-  'Closed',
-];
+export const TICKET_STATUSES: TicketStatus[] = ['New', 'Assigned', 'In Progress', 'Resolved'];
+
+/** Statuses where an agent sends customer updates by hand; New and Resolved are emailed automatically. */
+export const MANUAL_UPDATE_STATUSES: TicketStatus[] = ['Assigned', 'In Progress'];
 
 export type ComplaintCategory =
   | 'Charger Not Working'

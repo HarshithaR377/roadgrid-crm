@@ -6,7 +6,7 @@ import type { TicketStatus } from '../types';
  * - Overdue:   open and past the due time
  * - At Risk:   open and less than 20% of the SLA window left
  * - On Track:  open with 20% or more left
- * - Completed: Resolved or Closed — these are never Overdue, whenever they were finished.
+ * - Completed: Resolved — these are never Overdue, whenever they were finished.
  */
 export type SlaState = 'On Track' | 'At Risk' | 'Overdue' | 'Completed';
 
@@ -16,7 +16,7 @@ export type SlaFilter = (typeof SLA_FILTERS)[number];
 
 export const AT_RISK_FRACTION = 0.2;
 
-const CLOSED_STATUSES: TicketStatus[] = ['Resolved', 'Closed'];
+const CLOSED_STATUSES: TicketStatus[] = ['Resolved'];
 
 export function computeSla(
   ticket: { status: TicketStatus; createdDate: string | Date; slaHours: number },

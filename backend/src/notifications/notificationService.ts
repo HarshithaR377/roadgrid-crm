@@ -8,7 +8,16 @@ export type NotificationType =
   | 'TICKET_CREATED'
   | 'TICKET_ASSIGNED'
   | 'TICKET_RESOLVED'
+  | 'TICKET_UPDATE'
   | 'PASSWORD_RESET';
+
+export type DeliveryStatus = 'SENT' | 'FAILED' | 'SKIPPED';
+
+export interface DeliveryResult {
+  status: DeliveryStatus;
+  /** Why it failed or was skipped. */
+  error?: string;
+}
 
 export interface Recipient {
   /** Email address, or a description such as "engineer (no email on file)" when there is none. */
@@ -33,6 +42,7 @@ async function log(ticketId: string | null, channel: string, recipient: string, 
 /**
  * Sends one message per recipient and records every attempt in notification_log.
  * Never throws: a mail problem must not break the request or job that triggered it.
+ * Returns one result per recipient, in order, for callers that need to report delivery.
  */
 export async function notify(params: {
   ticketId: string | null;
@@ -40,24 +50,33 @@ export async function notify(params: {
   recipients: Recipient[];
   render: (recipient: Recipient) => Omit<OutgoingMessage, 'to'>;
   channel?: 'email';
-}): Promise<void> {
+}): Promise<DeliveryResult[]> {
   const channel = channels[params.channel ?? 'email'];
+  const results: DeliveryResult[] = [];
   for (const r of params.recipients) {
     if (!r.address) {
-      await log(params.ticketId, channel.name, r.label, params.type, 'SKIPPED', 'No email address on file');
+      const error = 'No email address on file';
+      await log(params.ticketId, channel.name, r.label, params.type, 'SKIPPED', error);
+      results.push({ status: 'SKIPPED', error });
       continue;
     }
     if (!channel.isConfigured()) {
-      await log(params.ticketId, channel.name, r.address, params.type, 'SKIPPED', 'SMTP is not configured');
+      const error = 'SMTP is not configured';
+      await log(params.ticketId, channel.name, r.address, params.type, 'SKIPPED', error);
+      results.push({ status: 'SKIPPED', error });
       continue;
     }
     try {
       await channel.send({ to: r.address, ...params.render(r) });
       await log(params.ticketId, channel.name, r.address, params.type, 'SENT');
+      results.push({ status: 'SENT' });
     } catch (err) {
-      await log(params.ticketId, channel.name, r.address, params.type, 'FAILED', (err as Error).message);
+      const error = (err as Error).message;
+      await log(params.ticketId, channel.name, r.address, params.type, 'FAILED', error);
+      results.push({ status: 'FAILED', error });
     }
   }
+  return results;
 }
 
 export function isChannelConfigured(name: 'email' = 'email'): boolean {
@@ -69,7 +88,7 @@ export interface NotificationLogEntry {
   channel: string;
   recipient: string;
   type: NotificationType;
-  status: 'SENT' | 'FAILED' | 'SKIPPED';
+  status: DeliveryStatus;
   error: string | null;
   createdAt: string;
 }

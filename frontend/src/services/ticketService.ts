@@ -1,5 +1,4 @@
 import type {
-  CommunicationChannel,
   CreateTicketInput,
   EscalationLevel,
   ListParams,
@@ -128,14 +127,7 @@ export async function resolveTicket(ticketId: string): Promise<Ticket> {
   return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/resolve`, {});
 }
 
-export async function closeTicket(ticketId: string): Promise<Ticket> {
-  return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/close`, {});
-}
-
-export async function sendCommunication(
-  ticketId: string,
-  channel: CommunicationChannel,
-  message: string,
-): Promise<Ticket> {
-  return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/communications`, { channel, message });
+/** Emails a written update to the ticket's customer (Assigned / In Progress tickets only). */
+export async function sendCommunication(ticketId: string, message: string): Promise<Ticket> {
+  return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/communications`, { channel: 'Email', message });
 }

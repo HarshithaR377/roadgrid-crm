@@ -163,9 +163,6 @@ export function RaiseTicketModal({ initialChargerId, onClose, onCreated }: Raise
           )}
           {step === 'confirm' && (
             <>
-              <button className="btn btn-ghost" onClick={() => pushToast('Customer notification sent via WhatsApp.')}>
-                <Icon name="send" size={14} /> Send Customer Notification
-              </button>
               <button className="btn btn-primary" onClick={() => createdTicket && onCreated(createdTicket.id)}>
                 View Ticket
               </button>
@@ -389,6 +386,11 @@ export function RaiseTicketModal({ initialChargerId, onClose, onCreated }: Raise
             </div>
             <div style={{ fontSize: 16, fontWeight: 700 }}>Complaint registered successfully</div>
             <div className="cell-sub">A new ticket has been created and logged into the system.</div>
+            <div className="cell-sub" style={{ marginTop: 4 }}>
+              {customer.email
+                ? `A confirmation email is being sent to ${customer.email} automatically.`
+                : 'This customer has no email on file, so no confirmation email can be sent.'}
+            </div>
           </div>
           <div className="card card-pad" style={{ marginTop: 16, background: 'var(--bg)' }}>
             <div className="kv-grid">

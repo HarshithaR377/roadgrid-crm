@@ -18,6 +18,11 @@ export function canEditTicketDetails(role: UserRole | undefined): boolean {
   return role === 'ADMIN' || role === 'SUPPORT_AGENT' || role === 'MANAGER';
 }
 
+/** Email a customer update from a ticket's Communication tab. */
+export function canSendCustomerUpdates(role: UserRole | undefined): boolean {
+  return role === 'ADMIN' || role === 'SUPPORT_AGENT' || role === 'MANAGER';
+}
+
 /** See the audit log and record change history (GET /audit-logs). */
 export function canViewAudit(role: UserRole | undefined): boolean {
   return role === 'ADMIN' || role === 'MANAGER';

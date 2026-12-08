@@ -390,3 +390,30 @@ CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user ON password_reset_toke
 -- (ADD VALUE inside the migration's transaction needs PostgreSQL 12+.)
 -- ---------------------------------------------------------------------------
 ALTER TYPE charger_status ADD VALUE IF NOT EXISTS 'Replaced';
+
+-- ---------------------------------------------------------------------------
+-- Ticket statuses are New, Assigned, In Progress and Resolved. 'Waiting for Customer',
+-- 'Escalated' and 'Closed' are retired: existing tickets move to the nearest remaining status
+-- (with a timeline note) and a CHECK stops them coming back. The enum keeps the old labels
+-- because PostgreSQL cannot drop enum values. Escalation details stay on the ticket.
+-- Safe to re-run: once nothing has an old status the UPDATEs change no rows.
+-- ---------------------------------------------------------------------------
+WITH moved AS (
+  UPDATE tickets SET status = 'Resolved' WHERE status = 'Closed' RETURNING id
+)
+INSERT INTO ticket_activities (ticket_id, actor, text)
+SELECT id, 'System', 'Status changed from Closed to Resolved (Closed status retired).' FROM moved;
+
+WITH moved AS (
+  UPDATE tickets
+  SET status = (CASE WHEN assigned_engineer_id IS NULL THEN 'New' ELSE 'In Progress' END)::ticket_status
+  WHERE status IN ('Waiting for Customer', 'Escalated')
+  RETURNING id, status
+)
+INSERT INTO ticket_activities (ticket_id, actor, text)
+SELECT id, 'System', 'Status changed to ' || status || ' (Waiting for Customer / Escalated statuses retired).' FROM moved;
+
+DO $$ BEGIN
+  ALTER TABLE tickets ADD CONSTRAINT tickets_status_in_use
+    CHECK (status IN ('New', 'Assigned', 'In Progress', 'Resolved'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;

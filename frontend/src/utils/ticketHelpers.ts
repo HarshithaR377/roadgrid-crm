@@ -10,7 +10,7 @@ const AT_RISK_FRACTION = 0.2;
  */
 export function slaStatus(ticket: Pick<Ticket, 'status' | 'createdDate' | 'slaHours' | 'slaDueAt'>, now: Date = new Date()): SlaState {
   const dueAt = ticket.slaDueAt ? new Date(ticket.slaDueAt) : addMinutes(ticket.createdDate, ticket.slaHours * 60);
-  if (ticket.status === 'Resolved' || ticket.status === 'Closed') {
+  if (ticket.status === 'Resolved') {
     return { label: 'Completed', tone: 'done', dueAt: dueAt.toISOString() };
   }
   const minutesLeft = (dueAt.getTime() - now.getTime()) / 60000;
@@ -46,10 +46,7 @@ export function statusTone(status: TicketStatus): BadgeTone {
     New: 'blue',
     Assigned: 'purple',
     'In Progress': 'amber',
-    'Waiting for Customer': 'grey',
-    Escalated: 'red',
     Resolved: 'green',
-    Closed: 'darkgrey',
   };
   return map[status] ?? 'grey';
 }

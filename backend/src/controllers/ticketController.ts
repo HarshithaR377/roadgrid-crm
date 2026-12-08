@@ -19,7 +19,7 @@ const CATEGORY = z.enum([
 ]);
 const PRIORITY = z.enum(['Low', 'Medium', 'High', 'Critical']);
 const SOURCE = z.enum(['Phone Call', 'WhatsApp', 'Email', 'Website', 'Mobile App', 'Engineer', 'Customer Portal']);
-const STATUS = z.enum(['New', 'Assigned', 'In Progress', 'Waiting for Customer', 'Escalated', 'Resolved', 'Closed']);
+const STATUS = z.enum(['New', 'Assigned', 'In Progress', 'Resolved']);
 
 const createSchema = z.object({
   customerId: z.string().min(1),
@@ -184,10 +184,6 @@ export const resolve = asyncHandler(async (req: Request, res: Response) => {
   res.json(await audited({ entityType: 'ticket', action: 'resolve', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.resolveTicket(req.params.id)));
 });
 
-export const close = asyncHandler(async (req: Request, res: Response) => {
-  res.json(await audited({ entityType: 'ticket', action: 'close', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.closeTicket(req.params.id)));
-});
-
 export const status = asyncHandler(async (req: Request, res: Response) => {
   await assertAccessible(req, req.params.id);
   const schema = z.object({ status: STATUS });
@@ -204,10 +200,18 @@ export const priority = asyncHandler(async (req: Request, res: Response) => {
   res.json(await audited({ entityType: 'ticket', action: 'priority_change', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.changeTicketPriority(req.params.id, parsed.data.priority)));
 });
 
+/**
+ * POST /tickets/:id/communications — emails a written update to the customer. Email is the only
+ * channel; only Assigned and In Progress tickets take manual updates (New and Resolved are emailed
+ * automatically when the ticket is created / resolved).
+ */
 export const communicate = asyncHandler(async (req: Request, res: Response) => {
   await assertAccessible(req, req.params.id);
-  const schema = z.object({ channel: z.enum(['SMS', 'Email', 'WhatsApp']), message: z.string().min(1) });
+  const schema = z.object({
+    channel: z.literal('Email', { errorMap: () => ({ message: 'Customer updates are sent by Email only' }) }).optional(),
+    message: z.string().trim().min(1, 'Message is required').max(2000),
+  });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid communication payload', parsed.error.flatten());
-  res.json(await ticketService.sendCommunication(req.params.id, parsed.data.channel, parsed.data.message));
+  res.json(await ticketService.sendCustomerUpdate(req.params.id, parsed.data.message, req.user?.name ?? 'CS Agent'));
 });

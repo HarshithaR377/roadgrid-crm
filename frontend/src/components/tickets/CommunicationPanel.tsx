@@ -1,44 +1,76 @@
 import React, { useState } from 'react';
 import type { Ticket } from '@/types/ticket';
-import type { CommunicationChannel } from '@/types/common';
+import { MANUAL_UPDATE_STATUSES } from '@/types/common';
 import { Icon } from '@/components/common/Icon';
 import { fmtDateTime } from '@/utils/date';
 
 interface CommunicationPanelProps {
   ticket: Ticket;
-  onSend: (channel: CommunicationChannel, message: string) => void;
+  customerEmail?: string;
+  /** The user's role may send customer updates. */
+  canSend: boolean;
+  /** Emails the message; resolves true when it went out. */
+  onSend: (message: string) => Promise<boolean>;
 }
 
-const CHANNELS: CommunicationChannel[] = ['SMS', 'Email', 'WhatsApp'];
-
-export function CommunicationPanel({ ticket, onSend }: CommunicationPanelProps) {
-  const [channel, setChannel] = useState<CommunicationChannel>('WhatsApp');
+/**
+ * Customer updates go by email only. New and Resolved tickets are emailed automatically (on creation
+ * and resolution); Assigned and In Progress tickets get an update only when an agent sends one here.
+ */
+export function CommunicationPanel({ ticket, customerEmail, canSend, onSend }: CommunicationPanelProps) {
+  const manual = MANUAL_UPDATE_STATUSES.includes(ticket.status);
   const [message, setMessage] = useState(
     `Your RoadGrid support ticket ${ticket.id} is currently ${ticket.status}. We will update you shortly.`,
   );
+  const [sending, setSending] = useState(false);
+  const email = customerEmail?.trim();
+
+  async function send() {
+    if (!message.trim() || sending) return;
+    setSending(true);
+    try {
+      await onSend(message.trim());
+    } finally {
+      setSending(false);
+    }
+  }
 
   return (
     <div className="card card-pad">
-      <div className="panel-title">Send Update to Customer</div>
-      <div className="form-grid">
-        <div className="field">
-          <label>Channel</label>
-          <select className="select-input" value={channel} onChange={(e) => setChannel(e.target.value as CommunicationChannel)}>
-            {CHANNELS.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+      <div className="panel-title">Send Update to Customer (Email)</div>
+      <div className="cell-sub" style={{ marginBottom: 10 }}>
+        To: <b>{email || 'no email on file for this customer'}</b>
+      </div>
+
+      {!manual ? (
+        <div className="empty-state" style={{ padding: 16, textAlign: 'left' }}>
+          {ticket.status === 'New'
+            ? 'New tickets: the customer is emailed automatically when the ticket is created.'
+            : 'Resolved tickets: the customer is emailed automatically when the ticket is resolved.'}{' '}
+          Send Update is available while the ticket is Assigned or In Progress.
         </div>
-      </div>
-      <div className="field" style={{ marginTop: 10 }}>
-        <label>Message</label>
-        <textarea className="text-input" rows={2} value={message} onChange={(e) => setMessage(e.target.value)} />
-      </div>
-      <button className="btn btn-accent btn-sm" style={{ marginTop: 10 }} onClick={() => onSend(channel, message)}>
-        <Icon name="send" size={13} /> Send Update
-      </button>
+      ) : !canSend ? (
+        <div className="empty-state" style={{ padding: 16, textAlign: 'left' }}>
+          Only admins, support agents and managers can send customer updates.
+        </div>
+      ) : (
+        <>
+          <div className="field">
+            <label>Message</label>
+            <textarea className="text-input" rows={3} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} />
+          </div>
+          <button
+            className="btn btn-accent btn-sm"
+            style={{ marginTop: 10 }}
+            onClick={send}
+            disabled={sending || !message.trim() || !email}
+            title={email ? undefined : 'Add an email address to the customer first'}
+          >
+            <Icon name="send" size={13} /> {sending ? 'Sending…' : 'Send Update by Email'}
+          </button>
+        </>
+      )}
+
       <div className="divider" />
       <div className="panel-title">Communication History</div>
       {ticket.communications.length === 0 && <div className="empty-state" style={{ padding: 20 }}>No communication sent yet.</div>}

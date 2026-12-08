@@ -242,7 +242,7 @@ export function CustomerDetailPage() {
             </thead>
             <tbody>
               {customerTickets
-                .filter((t) => t.status === 'Resolved' || t.status === 'Closed')
+                .filter((t) => t.status === 'Resolved')
                 .map((t) => (
                   <tr key={t.id} onClick={() => navigate(`/tickets/${t.id}`)}>
                     <td className="cell-link">{t.id}</td>

@@ -7,7 +7,7 @@ const COMPLAINT_CATEGORIES = [
   'Charger Not Working', 'Charging Failure', 'App Not Working', 'RFID Issue', 'Display Issue',
   'Payment Issue', 'Connectivity Issue', 'Installation Issue', 'Physical Damage', 'Overheating', 'Other',
 ];
-const TICKET_STATUSES = ['New', 'Assigned', 'In Progress', 'Waiting for Customer', 'Escalated', 'Resolved', 'Closed'];
+const TICKET_STATUSES = ['New', 'Assigned', 'In Progress', 'Resolved'];
 const INDIAN_LOCATIONS = ['Bengaluru', 'Hyderabad', 'Chennai', 'Mumbai', 'Delhi', 'Pune'];
 
 export async function getDashboardStats(): Promise<StatCardData[]> {
@@ -18,13 +18,13 @@ export async function getDashboardStats(): Promise<StatCardData[]> {
   ]);
 
   const allTickets = tickets.rows;
-  const openTickets = allTickets.filter((t) => !['Resolved', 'Closed'].includes(t.status)).length;
+  const openTickets = allTickets.filter((t) => t.status !== 'Resolved').length;
   const today = new Date();
   const newToday = allTickets.filter((t) => sameDay(new Date(t.created_date), today)).length;
-  const highPriority = allTickets.filter((t) => ['High', 'Critical'].includes(t.priority) && !['Resolved', 'Closed'].includes(t.status)).length;
-  const assignedToEngineers = allTickets.filter((t) => t.assigned_engineer_id && !['Resolved', 'Closed'].includes(t.status)).length;
-  const waitingOnCustomer = allTickets.filter((t) => t.status === 'Waiting for Customer').length;
-  const resolved = allTickets.filter((t) => ['Resolved', 'Closed'].includes(t.status)).length;
+  const highPriority = allTickets.filter((t) => ['High', 'Critical'].includes(t.priority) && t.status !== 'Resolved').length;
+  const assignedToEngineers = allTickets.filter((t) => t.assigned_engineer_id && t.status !== 'Resolved').length;
+  const inProgress = allTickets.filter((t) => t.status === 'In Progress').length;
+  const resolved = allTickets.filter((t) => t.status === 'Resolved').length;
 
   const chargerRows = await pool.query(`SELECT warranty_end FROM chargers`);
   const warrantyExpiring = chargerRows.rows.filter((c) => warrantyInfo(c.warranty_end).status === 'Expiring Soon').length;
@@ -43,7 +43,7 @@ export async function getDashboardStats(): Promise<StatCardData[]> {
     { label: 'New Tickets Today', value: newToday, icon: 'new' },
     { label: 'High Priority Tickets', value: highPriority, icon: 'priority' },
     { label: 'Assigned to Engineers', value: assignedToEngineers, icon: 'engineer' },
-    { label: 'Waiting for Customer', value: waitingOnCustomer, icon: 'waiting' },
+    { label: 'In Progress', value: inProgress, icon: 'waiting' },
     { label: 'Resolved Tickets', value: resolved, icon: 'resolved' },
     { label: 'Warranty Expiring Soon', value: warrantyExpiring, icon: 'warranty' },
     // `link` lets the dashboard card open the matching ticket filter.

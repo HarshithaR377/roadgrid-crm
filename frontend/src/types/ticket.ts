@@ -84,7 +84,7 @@ export type UpdateTicketInput = Partial<
 >;
 
 export interface SlaState {
-  /** Same states as the backend (utils/sla.ts). Resolved/Closed tickets are always 'Completed'. */
+  /** Same states as the backend (utils/sla.ts). Resolved tickets are always 'Completed'. */
   label: 'On Track' | 'At Risk' | 'Overdue' | 'Completed';
   tone: 'good' | 'warn' | 'bad' | 'done';
   dueAt?: string; // ISO datetime string

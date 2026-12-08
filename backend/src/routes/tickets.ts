@@ -25,7 +25,6 @@ router.post('/:id/troubleshooting', requireRole('ADMIN', 'ENGINEER'), ticketCont
 router.post('/:id/service-note', requireRole('ADMIN', 'ENGINEER'), ticketController.serviceNote);
 router.post('/:id/escalate', requireRole('ADMIN', 'SUPPORT_AGENT', 'ENGINEER', 'MANAGER'), ticketController.escalate);
 router.post('/:id/resolve', requireRole('ADMIN', 'ENGINEER'), ticketController.resolve);
-router.post('/:id/close', requireRole('ADMIN', 'SUPPORT_AGENT', 'MANAGER'), ticketController.close);
 router.put('/:id/status', requireRole('ADMIN', 'SUPPORT_AGENT', 'ENGINEER', 'MANAGER'), ticketController.status);
 router.put('/:id/priority', requireRole('ADMIN', 'SUPPORT_AGENT', 'MANAGER'), ticketController.priority);
 router.post('/:id/communications', requireRole('ADMIN', 'SUPPORT_AGENT', 'MANAGER'), ticketController.communicate);

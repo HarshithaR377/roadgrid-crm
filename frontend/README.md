@@ -27,8 +27,8 @@ npm run preview   # preview the production build locally
 src/
   types/        Domain types: Customer, Charger, Ticket, Engineer,
                 WarrantyRecord, ServiceHistoryRecord, shared enums
-  data/         Seed/mock data + the in-memory "database" (data/db.ts)
-                that stands in for a real backend today
+  data/         Static reference data (charger models etc.); all records
+                come from the backend API
   services/     Async, API-ready functions — see below
   context/      CrmDataContext (global data + refresh), ToastContext,
                 RaiseTicketContext (owns the global Raise Ticket modal)
@@ -91,8 +91,8 @@ getTicketsOverTime(), getReportsBundle()
 2. In each `src/services/*.ts` file, replace the body of each function with
    a `fetch(`${API_BASE_URL}/...`)` call — keep the same function signature
    and return type, so no page/component needs to change.
-3. Retire `src/data/db.ts` (the in-memory mock store) once the backend is
-   live — it's the only file that simulates persistence.
+3. (Done) The in-memory mock store `src/data/db.ts` has been removed; every
+   record now comes from the backend.
 4. The types in `src/types/` map directly onto a normalized PostgreSQL
    schema: `customers`, `chargers`, `engineers`, `tickets`
    (with `ticket_timeline`, `ticket_comments`, `ticket_communications`,

@@ -102,16 +102,8 @@ export function SettingsPage() {
       <div className="card card-pad">
         <div className="chip-row">
           <div className="chip active">
-            <Icon name="phone" size={12} style={{ verticalAlign: -2, marginRight: 4 }} />
-            SMS
-          </div>
-          <div className="chip active">
             <Icon name="mail" size={12} style={{ verticalAlign: -2, marginRight: 4 }} />
             Email
-          </div>
-          <div className="chip active">
-            <Icon name="send" size={12} style={{ verticalAlign: -2, marginRight: 4 }} />
-            WhatsApp
           </div>
         </div>
       </div>

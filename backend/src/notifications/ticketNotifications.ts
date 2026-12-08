@@ -1,6 +1,13 @@
 import { pool } from '../config/db';
-import { notify, type NotificationType, type Recipient } from './notificationService';
-import { ticketEmail, type TicketEvent, type TicketEmailDetails } from './templates';
+import { notify, type DeliveryResult, type NotificationType, type Recipient } from './notificationService';
+import { customerUpdateEmail, ticketEmail, type TicketEvent, type TicketEmailDetails } from './templates';
+
+/**
+ * Events that email the customer automatically: a ticket being created (New) and resolved.
+ * Assigned / In Progress updates go to the customer only when an agent sends one from the
+ * Communication tab (sendCustomerUpdateEmail below).
+ */
+const CUSTOMER_AUTO_EVENTS: TicketEvent[] = ['created', 'resolved'];
 
 const TYPE: Record<TicketEvent, NotificationType> = {
   created: 'TICKET_CREATED',
@@ -33,6 +40,35 @@ async function loadTicket(ticketId: string): Promise<TicketRow | null> {
   return rows[0] ?? null;
 }
 
+function customerRecipient(t: TicketRow): Recipient {
+  const name = t.customer_name ?? 'Customer';
+  return { address: t.customer_email, label: t.customer_email ? name : `${name} (no email on file)` };
+}
+
+/**
+ * Emails a written update to the ticket's customer right away and reports whether it went out
+ * (the attempt is also recorded in notification_log). Used by the Communication tab.
+ */
+export async function sendCustomerUpdateEmail(ticketId: string, message: string): Promise<DeliveryResult> {
+  const t = await loadTicket(ticketId);
+  if (!t) return { status: 'SKIPPED', error: 'Ticket not found' };
+  const details: TicketEmailDetails = {
+    ticketId: t.id,
+    status: t.status,
+    priority: t.priority,
+    category: t.category,
+    engineerName: t.engineer_name,
+  };
+  const customerName = t.customer_name ?? 'Customer';
+  const [result] = await notify({
+    ticketId: t.id,
+    type: 'TICKET_UPDATE',
+    recipients: [customerRecipient(t)],
+    render: () => customerUpdateEmail(details, customerName, message),
+  });
+  return result;
+}
+
 /** Engineers have no email column; their active login (users.engineer_id) carries it. */
 async function engineerRecipient(engineerId: string, fallbackName: string | null): Promise<Recipient> {
   const { rows } = await pool.query(
@@ -58,13 +94,15 @@ async function send(event: TicketEvent, ticketId: string, statusAtEvent: string)
   };
   const customerName = t.customer_name ?? 'Customer';
 
-  // Customer: on every event.
-  await notify({
-    ticketId: t.id,
-    type: TYPE[event],
-    recipients: [{ address: t.customer_email, label: t.customer_email ? customerName : `${customerName} (no email on file)` }],
-    render: () => ticketEmail(event, 'customer', details, customerName),
-  });
+  // Customer: automatically on creation and resolution only.
+  if (CUSTOMER_AUTO_EVENTS.includes(event)) {
+    await notify({
+      ticketId: t.id,
+      type: TYPE[event],
+      recipients: [customerRecipient(t)],
+      render: () => ticketEmail(event, 'customer', details, customerName),
+    });
+  }
 
   // Assigned engineer: on assignment only.
   if (event === 'assigned' && t.engineer_id) {

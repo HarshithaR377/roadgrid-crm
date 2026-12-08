@@ -93,6 +93,46 @@ export function ticketEmail(
   return { subject, text, html };
 }
 
+/** A written update to the customer, sent from the ticket's Communication tab. */
+export function customerUpdateEmail(
+  d: TicketEmailDetails,
+  recipientName: string,
+  message: string,
+): { subject: string; text: string; html: string } {
+  const link = ticketLink(d.ticketId);
+  const subject = `[RoadGrid] Update on your ticket ${d.ticketId}`;
+  const rows: [string, string][] = [
+    ['Ticket number', d.ticketId],
+    ['Status', d.status],
+    ['Category', d.category],
+  ];
+  if (d.engineerName) rows.push(['Engineer', d.engineerName]);
+
+  const text = [
+    `Hi ${recipientName},`,
+    '',
+    message,
+    '',
+    ...rows.map(([k, v]) => `${k}: ${v}`),
+    '',
+    `View the ticket: ${link}`,
+    '',
+    '— RoadGrid Support',
+  ].join('\n');
+
+  const html = emailLayout({
+    accent: '#0B6E4F',
+    eyebrow: 'Ticket update',
+    title: d.ticketId,
+    greeting: recipientName,
+    intro: message,
+    rows,
+    link,
+    button: 'View ticket',
+  });
+  return { subject, text, html };
+}
+
 /** Shared HTML shell for notification emails (inline styles, table layout for mail clients). */
 function emailLayout(p: {
   accent: string;
@@ -112,7 +152,7 @@ function emailLayout(p: {
     </td></tr>
     <tr><td style="padding:20px 24px;font-size:14px;line-height:1.5">
       <p style="margin:0 0 14px">Hi ${escapeHtml(p.greeting)},</p>
-      <p style="margin:0 0 16px">${escapeHtml(p.intro)}</p>
+      <p style="margin:0 0 16px">${escapeHtml(p.intro).replace(/\r?\n/g, '<br>')}</p>
       <table role="presentation" style="border-collapse:collapse;font-size:13px">
         ${p.rows
           .map(

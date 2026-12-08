@@ -4,11 +4,11 @@ import { SLA_HOURS, TROUBLESHOOTING_STEPS, nextTicketNumber } from '../utils/dom
 import { fileStorage } from '../storage/fileStorage';
 import { SLA_SQL, computeSla, type SlaFilter } from '../utils/sla';
 import type { ValidatedUpload } from '../middleware/upload';
-import { queueTicketNotification } from '../notifications/ticketNotifications';
+import { queueTicketNotification, sendCustomerUpdateEmail } from '../notifications/ticketNotifications';
 import { paged, type ListQuery, type Paged } from '../utils/listQuery';
 import type {
   Ticket, CreateTicketInput, UpdateTicketInput, TicketStatus, Priority,
-  CommunicationChannel, EscalationLevel, TroubleshootResult,
+  EscalationLevel, TroubleshootResult,
 } from '../types';
 
 export interface TicketFilters {
@@ -171,6 +171,7 @@ export async function createTicket(input: CreateTicketInput): Promise<Ticket> {
 
     await pushTimeline(client, id, `Customer complaint received via ${input.source}.`, 'System');
     await pushTimeline(client, id, `Ticket ${id} automatically created.`, 'System');
+    await logAutoEmail(client, id, `We have received your complaint. Your RoadGrid support ticket ${id} is registered with status New.`);
   });
 
   queueTicketNotification('created', id, 'New');
@@ -206,6 +207,7 @@ export async function updateTicket(id: string, patch: UpdateTicketInput, actor =
       await client.query(`UPDATE tickets SET ${sets.join(', ')} WHERE id = $${values.length}`, values);
       if (detailsEdited) await pushTimeline(client, id, 'Ticket details edited.', actor);
       becameResolved = patch.status === 'Resolved' && before.rows[0]?.status !== 'Resolved';
+      if (becameResolved) await logAutoEmail(client, id, resolvedMessage(id));
     });
   }
   if (becameResolved) queueTicketNotification('resolved', id, 'Resolved');
@@ -236,6 +238,7 @@ export async function changeTicketStatus(id: string, status: TicketStatus): Prom
     if (!before.rows[0]) throw ApiError.notFound(`Ticket ${id} not found`);
     await client.query(`UPDATE tickets SET status = $1 WHERE id = $2`, [status, id]);
     await pushTimeline(client, id, `Status changed to ${status}.`);
+    if (status === 'Resolved' && before.rows[0].status !== 'Resolved') await logAutoEmail(client, id, resolvedMessage(id));
     return before.rows[0].status as TicketStatus;
   });
   if (status === 'Resolved' && previous !== 'Resolved') queueTicketNotification('resolved', id, 'Resolved');
@@ -267,10 +270,6 @@ export async function assignEngineer(ticketId: string, engineerId: string, assig
     await client.query(`UPDATE tickets SET assigned_engineer_id = $1, status = $2 WHERE id = $3`, [engineerId, newStatus, ticketId]);
     await client.query(`INSERT INTO ticket_assignments (ticket_id, engineer_id, assigned_by) VALUES ($1,$2,$3)`, [ticketId, engineerId, assignedBy ?? null]);
     await pushTimeline(client, ticketId, `Ticket assigned to ${engineer.name}.`);
-    await client.query(
-      `INSERT INTO ticket_communications (ticket_id, channel, message) VALUES ($1,'SMS',$2)`,
-      [ticketId, `Your RoadGrid support ticket ${ticketId} has been assigned to our service engineer. Current status: ${newStatus}.`],
-    );
     return newStatus as string;
   });
   queueTicketNotification('assigned', ticketId, statusAfter);
@@ -378,7 +377,7 @@ export async function escalateTicket(
   await withTransaction(async (client) => {
     const t = await client.query(
       `UPDATE tickets
-       SET escalation_level = $1, escalation_reason = $2, escalation_comments = $3, escalation_raised_at = now(), status = 'Escalated'
+       SET escalation_level = $1, escalation_reason = $2, escalation_comments = $3, escalation_raised_at = now()
        WHERE id = $4 RETURNING assigned_engineer_id`,
       [payload.level, payload.reason, payload.comments, ticketId],
     );
@@ -409,10 +408,7 @@ export async function resolveTicket(ticketId: string): Promise<Ticket> {
     await pushTimeline(client, ticketId, `Issue identified: ${t.rows[0].root_cause || 'diagnosed on site'}.`, actorName);
     await pushTimeline(client, ticketId, `Repair completed. ${t.rows[0].action_taken || 'Fault rectified.'}`, actorName);
     await pushTimeline(client, ticketId, 'Ticket marked Resolved.', actorName);
-    await client.query(
-      `INSERT INTO ticket_communications (ticket_id, channel, message) VALUES ($1,'WhatsApp',$2)`,
-      [ticketId, `Your RoadGrid support ticket ${ticketId} has been resolved. Status: Resolved.`],
-    );
+    if (before.rows[0]?.status !== 'Resolved') await logAutoEmail(client, ticketId, resolvedMessage(ticketId));
 
     // Record in service_history now that it's resolved.
     const details = await client.query(
@@ -431,22 +427,48 @@ export async function resolveTicket(ticketId: string): Promise<Ticket> {
   return assembleTicket(ticketId);
 }
 
-export async function closeTicket(ticketId: string): Promise<Ticket> {
+/**
+ * Emails a written update to the customer from the Communication tab. Only Assigned and
+ * In Progress tickets take manual updates: New and Resolved tickets are emailed automatically
+ * when they are created / resolved. The update is recorded only if the email actually went out.
+ */
+export async function sendCustomerUpdate(ticketId: string, message: string, actor = 'CS Agent'): Promise<Ticket> {
+  const t = await pool.query(`SELECT status FROM tickets WHERE id = $1`, [ticketId]);
+  if (!t.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
+  const status = t.rows[0].status as TicketStatus;
+  if (!MANUAL_UPDATE_STATUSES.includes(status)) {
+    throw ApiError.conflict(
+      `Updates for ${status} tickets are emailed to the customer automatically; Send Update works on Assigned and In Progress tickets.`,
+    );
+  }
+
+  const result = await sendCustomerUpdateEmail(ticketId, message);
+  if (result.status !== 'SENT') {
+    const reason = result.error ?? 'unknown error';
+    if (result.status === 'FAILED') throw new ApiError(`The email could not be sent: ${reason}`, 502);
+    throw ApiError.badRequest(`The email was not sent: ${reason}`);
+  }
+
   await withTransaction(async (client) => {
-    const { rowCount } = await client.query(`UPDATE tickets SET status = 'Closed' WHERE id = $1`, [ticketId]);
-    if (!rowCount) throw ApiError.notFound(`Ticket ${ticketId} not found`);
-    await pushTimeline(client, ticketId, 'Customer confirmed resolution. Ticket closed.');
+    await client.query(`INSERT INTO ticket_communications (ticket_id, channel, message) VALUES ($1,'Email',$2)`, [ticketId, message]);
+    await client.query(`INSERT INTO notifications (ticket_id, channel, message) VALUES ($1,'Email',$2)`, [ticketId, message]);
+    await pushTimeline(client, ticketId, 'Customer update emailed.', actor);
   });
   return assembleTicket(ticketId);
 }
 
-export async function sendCommunication(ticketId: string, channel: CommunicationChannel, message: string): Promise<Ticket> {
-  await withTransaction(async (client) => {
-    const t = await client.query(`SELECT id FROM tickets WHERE id = $1`, [ticketId]);
-    if (!t.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
-    await client.query(`INSERT INTO ticket_communications (ticket_id, channel, message) VALUES ($1,$2,$3)`, [ticketId, channel, message]);
-    await client.query(`INSERT INTO notifications (ticket_id, channel, message) VALUES ($1,$2,$3)`, [ticketId, channel, message]);
-    await pushTimeline(client, ticketId, `Customer notified via ${channel}.`);
-  });
-  return assembleTicket(ticketId);
+/** Statuses where an agent sends customer updates by hand (the others are emailed automatically). */
+const MANUAL_UPDATE_STATUSES: TicketStatus[] = ['Assigned', 'In Progress'];
+
+function resolvedMessage(ticketId: string): string {
+  return `Your RoadGrid support ticket ${ticketId} has been resolved. Status: Resolved.`;
+}
+
+/**
+ * Records an automatic customer email in the ticket's communication history. Delivery itself
+ * happens in the background after commit (queueTicketNotification); its outcome is in the
+ * ticket's notification log.
+ */
+async function logAutoEmail(client: import('pg').PoolClient, ticketId: string, message: string) {
+  await client.query(`INSERT INTO ticket_communications (ticket_id, channel, message) VALUES ($1,'Email',$2)`, [ticketId, `Automatic email: ${message}`]);
 }
