@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { Icon } from '@/components/common/Icon';
 import { Avatar } from '@/components/common/Avatar';
 import { useAuth } from '@/context/AuthContext';
+import { NotificationBell } from './NotificationBell';
 
 const PAGE_TITLES: Record<string, string> = {
   dashboard: 'Dashboard',
@@ -46,10 +47,7 @@ export function Topbar({ onRaiseTicket }: TopbarProps) {
       <button className="btn btn-accent btn-sm" onClick={onRaiseTicket}>
         <Icon name="plus" size={15} /> Raise New Complaint
       </button>
-      <button className="icon-btn" title="Notifications">
-        <Icon name="bell" size={16} />
-        <span className="notif-dot" />
-      </button>
+      <NotificationBell />
       <div style={{ position: 'relative' }}>
         <div className="profile-chip" onClick={() => setProfileOpen((o) => !o)}>
           <Avatar name={currentUser} size="sm" />

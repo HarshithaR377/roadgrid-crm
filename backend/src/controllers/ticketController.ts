@@ -10,6 +10,15 @@ import { parseListQuery } from '../utils/listQuery';
 import { parseFormat, sendExport } from '../utils/exportWriter';
 import * as exportService from '../services/exportService';
 import { actorFrom, audited } from '../services/auditService';
+import { notifyTicketActivity, type Actor } from '../notifications/inAppNotifications';
+
+const who = (req: Request): Actor => ({ id: req.user?.id, name: req.user?.name });
+
+/** Bell notifications for a status change made through the status or edit endpoints. */
+function notifyStatusChange(req: Request, ticketId: string, before: string, after: string) {
+  if (before === after) return;
+  notifyTicketActivity(after === 'Resolved' ? { type: 'resolved', ticketId } : { type: 'status', ticketId, status: after }, who(req));
+}
 
 const SLA_FILTER = z.enum(SLA_FILTERS);
 
@@ -109,6 +118,7 @@ export const create = asyncHandler(async (req: Request, res: Response) => {
     { entityType: 'ticket', action: 'create', actor: actorFrom(req.user), entityId: null, idOf: (t) => t.id },
     () => ticketService.createTicket(parsed.data),
   );
+  notifyTicketActivity({ type: 'created', ticketId: ticket.id }, who(req));
   res.status(201).json(ticket);
 });
 
@@ -120,7 +130,13 @@ export const update = asyncHandler(async (req: Request, res: Response) => {
   if (touchesDetails && !['ADMIN', 'SUPPORT_AGENT', 'MANAGER'].includes(req.user!.role)) {
     throw ApiError.forbidden('Only admins, support agents and managers can edit ticket details');
   }
-  res.json(await audited({ entityType: 'ticket', action: 'update', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.updateTicket(req.params.id, parsed.data, req.user?.name)));
+  const before = await ticketService.getTicketById(req.params.id);
+  const updated = await audited({ entityType: 'ticket', action: 'update', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.updateTicket(req.params.id, parsed.data, req.user?.name));
+  notifyStatusChange(req, updated.id, before.status, updated.status);
+  if (parsed.data.priority && parsed.data.priority !== before.priority) {
+    notifyTicketActivity({ type: 'priority', ticketId: updated.id, priority: parsed.data.priority }, who(req));
+  }
+  res.json(updated);
 });
 
 export const remove = asyncHandler(async (req: Request, res: Response) => {
@@ -132,7 +148,10 @@ export const assign = asyncHandler(async (req: Request, res: Response) => {
   const schema = z.object({ engineerId: z.string().min(1) });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('engineerId is required', parsed.error.flatten());
-  res.json(await audited({ entityType: 'ticket', action: 'assign', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.assignEngineer(req.params.id, parsed.data.engineerId, req.user?.id)));
+  const before = await ticketService.getTicketById(req.params.id);
+  const updated = await audited({ entityType: 'ticket', action: 'assign', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.assignEngineer(req.params.id, parsed.data.engineerId, req.user?.id));
+  notifyTicketActivity({ type: 'assigned', ticketId: updated.id, previousEngineerId: before.assignedEngineerId ?? null }, who(req));
+  res.json(updated);
 });
 
 export const comment = asyncHandler(async (req: Request, res: Response) => {
@@ -140,7 +159,9 @@ export const comment = asyncHandler(async (req: Request, res: Response) => {
   const schema = z.object({ text: z.string().min(1) });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('text is required', parsed.error.flatten());
-  res.json(await ticketService.addComment(req.params.id, parsed.data.text, req.user?.name ?? 'CS Agent'));
+  const updated = await ticketService.addComment(req.params.id, parsed.data.text, req.user?.name ?? 'CS Agent');
+  notifyTicketActivity({ type: 'comment', ticketId: updated.id, text: parsed.data.text }, who(req));
+  res.json(updated);
 });
 
 export const attachment = asyncHandler(async (req: Request, res: Response) => {
@@ -148,7 +169,9 @@ export const attachment = asyncHandler(async (req: Request, res: Response) => {
   await assertAccessible(req, req.params.id);
   const upload = await parseSingleUpload(req, res);
   const uploader = { id: req.user!.id, name: req.user!.name };
-  res.json(await ticketService.uploadAttachment(req.params.id, upload, uploader));
+  const updated = await ticketService.uploadAttachment(req.params.id, upload, uploader);
+  notifyTicketActivity({ type: 'attachment', ticketId: updated.id, fileName: upload.originalName }, who(req));
+  res.json(updated);
 });
 
 export const troubleshootingStep = asyncHandler(async (req: Request, res: Response) => {
@@ -176,12 +199,17 @@ export const escalate = asyncHandler(async (req: Request, res: Response) => {
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid escalation payload', parsed.error.flatten());
-  res.json(await audited({ entityType: 'ticket', action: 'escalate', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.escalateTicket(req.params.id, parsed.data)));
+  const updated = await audited({ entityType: 'ticket', action: 'escalate', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.escalateTicket(req.params.id, parsed.data));
+  notifyTicketActivity({ type: 'escalated', ticketId: updated.id, level: parsed.data.level, reason: parsed.data.reason }, who(req));
+  res.json(updated);
 });
 
 export const resolve = asyncHandler(async (req: Request, res: Response) => {
   await assertAccessible(req, req.params.id);
-  res.json(await audited({ entityType: 'ticket', action: 'resolve', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.resolveTicket(req.params.id)));
+  const before = await ticketService.getTicketById(req.params.id);
+  const updated = await audited({ entityType: 'ticket', action: 'resolve', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.resolveTicket(req.params.id));
+  notifyStatusChange(req, updated.id, before.status, updated.status);
+  res.json(updated);
 });
 
 export const status = asyncHandler(async (req: Request, res: Response) => {
@@ -189,7 +217,10 @@ export const status = asyncHandler(async (req: Request, res: Response) => {
   const schema = z.object({ status: STATUS });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid status payload', parsed.error.flatten());
-  res.json(await audited({ entityType: 'ticket', action: 'status_change', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.changeTicketStatus(req.params.id, parsed.data.status)));
+  const before = await ticketService.getTicketById(req.params.id);
+  const updated = await audited({ entityType: 'ticket', action: 'status_change', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.changeTicketStatus(req.params.id, parsed.data.status));
+  notifyStatusChange(req, updated.id, before.status, updated.status);
+  res.json(updated);
 });
 
 export const priority = asyncHandler(async (req: Request, res: Response) => {
@@ -197,7 +228,10 @@ export const priority = asyncHandler(async (req: Request, res: Response) => {
   const schema = z.object({ priority: PRIORITY });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw ApiError.badRequest('Invalid priority payload', parsed.error.flatten());
-  res.json(await audited({ entityType: 'ticket', action: 'priority_change', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.changeTicketPriority(req.params.id, parsed.data.priority)));
+  const before = await ticketService.getTicketById(req.params.id);
+  const updated = await audited({ entityType: 'ticket', action: 'priority_change', actor: actorFrom(req.user), entityId: req.params.id }, () => ticketService.changeTicketPriority(req.params.id, parsed.data.priority));
+  if (before.priority !== updated.priority) notifyTicketActivity({ type: 'priority', ticketId: updated.id, priority: updated.priority }, who(req));
+  res.json(updated);
 });
 
 /**

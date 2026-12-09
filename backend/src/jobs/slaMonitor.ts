@@ -3,6 +3,7 @@ import { pool } from '../config/db';
 import { SLA_DUE_SQL, SLA_SQL } from '../utils/sla';
 import { isChannelConfigured, notify, type Recipient } from '../notifications/notificationService';
 import { slaAlertEmail } from '../notifications/templates';
+import { notifySlaInApp } from '../notifications/inAppNotifications';
 
 const SCHEDULE = '*/10 * * * *'; // every 10 minutes
 let running = false;
@@ -80,6 +81,10 @@ export async function runSlaCheck(): Promise<{ checked: number; alerted: number 
       type: t.level === 'OVERDUE' ? 'SLA_OVERDUE' : 'SLA_AT_RISK',
       recipients: await recipientsFor(t),
       render: (r) => slaAlertEmail(details, r.label),
+    });
+    await notifySlaInApp({ id: t.id, level: t.level, engineerId: t.engineer_id, customerName: t.customer_name, priority: t.priority }).catch((err) => {
+      // eslint-disable-next-line no-console
+      console.error(`[sla-monitor] in-app alert for ${t.id} failed:`, (err as Error).message);
     });
   }
   return { checked: rows.length, alerted };

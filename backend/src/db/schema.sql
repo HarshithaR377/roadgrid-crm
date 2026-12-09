@@ -417,3 +417,18 @@ DO $$ BEGIN
   ALTER TABLE tickets ADD CONSTRAINT tickets_status_in_use
     CHECK (status IN ('New', 'Assigned', 'In Progress', 'Resolved'));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- ===================== In-app notifications (the bell) =====================
+-- One row per person per event; read_at is set when they open it or mark all as read.
+CREATE TABLE IF NOT EXISTS user_notifications (
+  id         BIGSERIAL PRIMARY KEY,
+  user_id    UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  ticket_id  TEXT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL,
+  title      TEXT NOT NULL,
+  body       TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  read_at    TIMESTAMPTZ NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_notifications_user ON user_notifications (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_notifications_unread ON user_notifications (user_id) WHERE read_at IS NULL;

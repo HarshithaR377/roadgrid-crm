@@ -7,6 +7,7 @@ import ticketRoutes from './tickets';
 import attachmentRoutes from './attachments';
 import userRoutes from './users';
 import auditLogRoutes from './auditLogs';
+import notificationRoutes from './notifications';
 import { warrantyRouter, serviceHistoryRouter, dashboardRouter, reportsRouter } from './misc';
 import { requireAuth } from '../middleware/auth';
 
@@ -27,5 +28,7 @@ router.use('/service-history', requireAuth, serviceHistoryRouter);
 router.use('/dashboard', requireAuth, dashboardRouter);
 router.use('/reports', requireAuth, reportsRouter);
 router.use('/audit-logs', requireAuth, auditLogRoutes);
+// The signed-in user's bell notifications.
+router.use('/notifications', requireAuth, notificationRoutes);
 
 export default router;
