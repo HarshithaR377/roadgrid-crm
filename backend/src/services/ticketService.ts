@@ -270,6 +270,7 @@ export async function assignEngineer(ticketId: string, engineerId: string, assig
     await client.query(`UPDATE tickets SET assigned_engineer_id = $1, status = $2 WHERE id = $3`, [engineerId, newStatus, ticketId]);
     await client.query(`INSERT INTO ticket_assignments (ticket_id, engineer_id, assigned_by) VALUES ($1,$2,$3)`, [ticketId, engineerId, assignedBy ?? null]);
     await pushTimeline(client, ticketId, `Ticket assigned to ${engineer.name}.`);
+    await logAutoEmail(client, ticketId, `Your RoadGrid support ticket ${ticketId} has been assigned to our service engineer ${engineer.name}. Status: ${newStatus}.`);
     return newStatus as string;
   });
   queueTicketNotification('assigned', ticketId, statusAfter);
@@ -429,8 +430,8 @@ export async function resolveTicket(ticketId: string): Promise<Ticket> {
 
 /**
  * Emails a written update to the customer from the Communication tab. Only Assigned and
- * In Progress tickets take manual updates: New and Resolved tickets are emailed automatically
- * when they are created / resolved. The update is recorded only if the email actually went out.
+ * In Progress tickets take manual updates: the customer is emailed automatically when a ticket
+ * is created, assigned and resolved. The update is recorded only if the email actually went out.
  */
 export async function sendCustomerUpdate(ticketId: string, message: string, actor = 'CS Agent'): Promise<Ticket> {
   const t = await pool.query(`SELECT status FROM tickets WHERE id = $1`, [ticketId]);

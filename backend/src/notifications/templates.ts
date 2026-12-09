@@ -58,7 +58,8 @@ export function ticketEmail(
   recipientName: string,
 ): { subject: string; text: string; html: string } {
   const copy = TICKET_COPY[event][audience] ?? TICKET_COPY[event].customer;
-  const link = ticketLink(d.ticketId);
+  // Customers have no CRM login: they get the details as an attached PDF instead of a link.
+  const link = audience === 'engineer' ? ticketLink(d.ticketId) : null;
   const subject = `[RoadGrid] ${copy.subject}: ${d.ticketId}`;
   const rows: [string, string][] = [
     ['Ticket number', d.ticketId],
@@ -75,7 +76,7 @@ export function ticketEmail(
     '',
     ...rows.map(([k, v]) => `${k}: ${v}`),
     '',
-    `View the ticket: ${link}`,
+    link ? `View the ticket: ${link}` : PDF_NOTE,
     '',
     '— RoadGrid Support',
   ].join('\n');
@@ -89,6 +90,7 @@ export function ticketEmail(
     rows,
     link,
     button: 'View ticket',
+    note: link ? undefined : PDF_NOTE,
   });
   return { subject, text, html };
 }
@@ -99,7 +101,6 @@ export function customerUpdateEmail(
   recipientName: string,
   message: string,
 ): { subject: string; text: string; html: string } {
-  const link = ticketLink(d.ticketId);
   const subject = `[RoadGrid] Update on your ticket ${d.ticketId}`;
   const rows: [string, string][] = [
     ['Ticket number', d.ticketId],
@@ -115,7 +116,7 @@ export function customerUpdateEmail(
     '',
     ...rows.map(([k, v]) => `${k}: ${v}`),
     '',
-    `View the ticket: ${link}`,
+    PDF_NOTE,
     '',
     '— RoadGrid Support',
   ].join('\n');
@@ -127,11 +128,14 @@ export function customerUpdateEmail(
     greeting: recipientName,
     intro: message,
     rows,
-    link,
-    button: 'View ticket',
+    link: null,
+    button: '',
+    note: PDF_NOTE,
   });
   return { subject, text, html };
 }
+
+const PDF_NOTE = 'The full details of your ticket are attached to this email as a PDF.';
 
 /** Shared HTML shell for notification emails (inline styles, table layout for mail clients). */
 function emailLayout(p: {
@@ -141,8 +145,11 @@ function emailLayout(p: {
   greeting: string;
   intro: string;
   rows: [string, string][];
-  link: string;
+  /** Button target; null for emails without a link (customer emails). */
+  link: string | null;
   button: string;
+  /** Small line shown under the details, e.g. that a PDF is attached. */
+  note?: string;
 }): string {
   return `<!doctype html><html><body style="margin:0;padding:24px;background:#F4F6F5;font-family:Arial,Helvetica,sans-serif;color:#16221F">
   <table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;border:1px solid #E4E9E7">
@@ -161,7 +168,8 @@ function emailLayout(p: {
           )
           .join('')}
       </table>
-      <p style="margin:20px 0 0"><a href="${escapeHtml(p.link)}" style="display:inline-block;background:#0B3B36;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600">${escapeHtml(p.button)}</a></p>
+      ${p.note ? `<p style="margin:18px 0 0;font-size:13px;color:#5B6B68">&#128206; ${escapeHtml(p.note)}</p>` : ''}
+      ${p.link ? `<p style="margin:20px 0 0"><a href="${escapeHtml(p.link)}" style="display:inline-block;background:#0B3B36;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600">${escapeHtml(p.button)}</a></p>` : ''}
     </td></tr>
     <tr><td style="padding:12px 24px;font-size:11px;color:#8A9895;border-top:1px solid #E4E9E7">RoadGrid India Private Limited — this is an automated message.</td></tr>
   </table>

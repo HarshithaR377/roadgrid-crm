@@ -14,8 +14,9 @@ interface CommunicationPanelProps {
 }
 
 /**
- * Customer updates go by email only. New and Resolved tickets are emailed automatically (on creation
- * and resolution); Assigned and In Progress tickets get an update only when an agent sends one here.
+ * Customer updates go by email only, with the ticket PDF attached. The customer is emailed
+ * automatically when the ticket is created, assigned and resolved; further updates on Assigned and
+ * In Progress tickets go out only when an agent sends one here.
  */
 export function CommunicationPanel({ ticket, customerEmail, canSend, onSend }: CommunicationPanelProps) {
   const manual = MANUAL_UPDATE_STATUSES.includes(ticket.status);
@@ -55,6 +56,9 @@ export function CommunicationPanel({ ticket, customerEmail, canSend, onSend }: C
         </div>
       ) : (
         <>
+          <div className="cell-sub" style={{ marginBottom: 8 }}>
+            The customer was emailed automatically when the engineer was assigned. Use this to send any further update.
+          </div>
           <div className="field">
             <label>Message</label>
             <textarea className="text-input" rows={3} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} />

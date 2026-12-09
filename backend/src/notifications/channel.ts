@@ -4,6 +4,8 @@ export interface OutgoingMessage {
   subject: string;
   text: string;
   html?: string;
+  /** Files sent with the message (email only). */
+  attachments?: { filename: string; content: Buffer; contentType: string }[];
 }
 
 /**

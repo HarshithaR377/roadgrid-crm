@@ -202,8 +202,8 @@ export const priority = asyncHandler(async (req: Request, res: Response) => {
 
 /**
  * POST /tickets/:id/communications — emails a written update to the customer. Email is the only
- * channel; only Assigned and In Progress tickets take manual updates (New and Resolved are emailed
- * automatically when the ticket is created / resolved).
+ * channel; only Assigned and In Progress tickets take manual updates (the customer is emailed
+ * automatically when the ticket is created, assigned and resolved).
  */
 export const communicate = asyncHandler(async (req: Request, res: Response) => {
   await assertAccessible(req, req.params.id);

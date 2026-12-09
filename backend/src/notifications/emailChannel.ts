@@ -40,6 +40,7 @@ class EmailChannel implements NotificationChannel {
       subject: message.subject,
       text: message.text,
       html: message.html,
+      attachments: message.attachments,
     });
   }
 }

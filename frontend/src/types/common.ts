@@ -8,7 +8,7 @@ export type TicketStatus = 'New' | 'Assigned' | 'In Progress' | 'Resolved';
 
 export const TICKET_STATUSES: TicketStatus[] = ['New', 'Assigned', 'In Progress', 'Resolved'];
 
-/** Statuses where an agent sends customer updates by hand; New and Resolved are emailed automatically. */
+/** Statuses where an agent can send extra customer updates by hand (creation, assignment and resolution are emailed automatically). */
 export const MANUAL_UPDATE_STATUSES: TicketStatus[] = ['Assigned', 'In Progress'];
 
 export type ComplaintCategory =

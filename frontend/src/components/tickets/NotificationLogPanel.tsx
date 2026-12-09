@@ -59,7 +59,7 @@ export function NotificationLogPanel({ ticket }: { ticket: Ticket }) {
         </button>
       </div>
       <div className="cell-sub" style={{ marginBottom: 10 }}>
-        Every email for this ticket: automatic customer emails when it is created and resolved, the engineer's assignment email, updates sent from the Communication tab, and SLA alerts.
+        Every email for this ticket: automatic customer emails when it is created, assigned and resolved, the engineer's assignment email, updates sent from the Communication tab, and SLA alerts.
       </div>
 
       {error && <div className="empty-state" style={{ padding: 16, color: 'var(--red)' }}>Could not load notifications: {error}</div>}

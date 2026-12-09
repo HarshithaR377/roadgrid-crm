@@ -1,13 +1,18 @@
 import { pool } from '../config/db';
 import { notify, type DeliveryResult, type NotificationType, type Recipient } from './notificationService';
 import { customerUpdateEmail, ticketEmail, type TicketEvent, type TicketEmailDetails } from './templates';
+import { buildTicketPdf } from './ticketPdf';
+import type { OutgoingMessage } from './channel';
 
 /**
- * Events that email the customer automatically: a ticket being created (New) and resolved.
- * Assigned / In Progress updates go to the customer only when an agent sends one from the
- * Communication tab (sendCustomerUpdateEmail below).
+ * Events that email the customer automatically: a ticket being created, an engineer being
+ * assigned, and the ticket being resolved. Any other update (e.g. while In Progress) goes to the
+ * customer only when an agent sends one from the Communication tab (sendCustomerUpdateEmail below).
+ *
+ * Customers have no CRM login, so their emails carry no link: the ticket details travel as an
+ * attached PDF. The assigned engineer's email keeps its link into the CRM.
  */
-const CUSTOMER_AUTO_EVENTS: TicketEvent[] = ['created', 'resolved'];
+const CUSTOMER_AUTO_EVENTS: TicketEvent[] = ['created', 'assigned', 'resolved'];
 
 const TYPE: Record<TicketEvent, NotificationType> = {
   created: 'TICKET_CREATED',
@@ -20,19 +25,28 @@ interface TicketRow {
   status: string;
   priority: string;
   category: string;
+  sub_category: string | null;
+  description: string;
+  created_date: Date;
+  action_taken: string | null;
   customer_name: string | null;
   customer_email: string | null;
+  charger_id: string | null;
+  charger_model: string | null;
+  charger_location: string | null;
   engineer_id: string | null;
   engineer_name: string | null;
 }
 
 async function loadTicket(ticketId: string): Promise<TicketRow | null> {
   const { rows } = await pool.query(
-    `SELECT t.id, t.status, t.priority, t.category,
+    `SELECT t.id, t.status, t.priority, t.category, t.sub_category, t.description, t.created_date, t.action_taken,
             c.name AS customer_name, NULLIF(TRIM(c.email), '') AS customer_email,
+            t.charger_id, ch.model AS charger_model, ch.location AS charger_location,
             t.assigned_engineer_id AS engineer_id, e.name AS engineer_name
      FROM tickets t
      LEFT JOIN customers c ON c.id = t.customer_id
+     LEFT JOIN chargers ch ON ch.id = t.charger_id
      LEFT JOIN engineers e ON e.id = t.assigned_engineer_id
      WHERE t.id = $1`,
     [ticketId],
@@ -43,6 +57,34 @@ async function loadTicket(ticketId: string): Promise<TicketRow | null> {
 function customerRecipient(t: TicketRow): Recipient {
   const name = t.customer_name ?? 'Customer';
   return { address: t.customer_email, label: t.customer_email ? name : `${name} (no email on file)` };
+}
+
+/**
+ * The ticket summary PDF for the customer. `status` is the status the email reports;
+ * `latestMessage` is a manual update going out with this email (not yet in the history).
+ */
+async function customerPdf(t: TicketRow, status: string, latestMessage?: string): Promise<NonNullable<OutgoingMessage['attachments']>> {
+  const { rows } = await pool.query(
+    `SELECT message, created_at FROM ticket_communications WHERE ticket_id = $1 AND channel = 'Email' ORDER BY created_at, id`,
+    [t.id],
+  );
+  const content = await buildTicketPdf({
+    ticketId: t.id,
+    status,
+    category: t.category,
+    subCategory: t.sub_category,
+    description: t.description,
+    createdDate: new Date(t.created_date),
+    customerName: t.customer_name ?? 'Customer',
+    chargerId: t.charger_id,
+    chargerModel: t.charger_model,
+    chargerLocation: t.charger_location,
+    engineerName: t.engineer_name,
+    actionTaken: t.action_taken,
+    updates: rows.map((r) => ({ time: new Date(r.created_at), message: r.message })),
+    latestMessage,
+  });
+  return [{ filename: `RoadGrid-${t.id}.pdf`, content, contentType: 'application/pdf' }];
 }
 
 /**
@@ -60,11 +102,13 @@ export async function sendCustomerUpdateEmail(ticketId: string, message: string)
     engineerName: t.engineer_name,
   };
   const customerName = t.customer_name ?? 'Customer';
+  // Only build the PDF when there is someone to send it to.
+  const attachments = t.customer_email ? await customerPdf(t, t.status, message) : undefined;
   const [result] = await notify({
     ticketId: t.id,
     type: 'TICKET_UPDATE',
     recipients: [customerRecipient(t)],
-    render: () => customerUpdateEmail(details, customerName, message),
+    render: () => ({ ...customerUpdateEmail(details, customerName, message), attachments }),
   });
   return result;
 }
@@ -94,17 +138,18 @@ async function send(event: TicketEvent, ticketId: string, statusAtEvent: string)
   };
   const customerName = t.customer_name ?? 'Customer';
 
-  // Customer: automatically on creation and resolution only.
+  // Customer: automatically on creation, assignment and resolution, with the ticket PDF attached.
   if (CUSTOMER_AUTO_EVENTS.includes(event)) {
+    const attachments = t.customer_email ? await customerPdf(t, statusAtEvent) : undefined;
     await notify({
       ticketId: t.id,
       type: TYPE[event],
       recipients: [customerRecipient(t)],
-      render: () => ticketEmail(event, 'customer', details, customerName),
+      render: () => ({ ...ticketEmail(event, 'customer', details, customerName), attachments }),
     });
   }
 
-  // Assigned engineer: on assignment only.
+  // Assigned engineer: on assignment only (keeps the link into the CRM).
   if (event === 'assigned' && t.engineer_id) {
     const eng = await engineerRecipient(t.engineer_id, t.engineer_name);
     await notify({
