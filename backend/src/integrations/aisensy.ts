@@ -1,4 +1,4 @@
-import { Router, type Request, type Response, type NextFunction, urlencoded } from 'express';
+import { Router, type Request, type Response, type NextFunction, urlencoded, text } from 'express';
 import { createHash, timingSafeEqual } from 'crypto';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
@@ -251,12 +251,45 @@ function saveMediaInBackground(ticketId: string, url: string): void {
 
 const router = Router();
 router.use(urlencoded({ extended: false })); // AiSensy can post JSON or form fields
+// A body sent without a Content-Type (or as text/plain) is read as text and parsed as JSON here.
+router.use(text({ type: (req) => !req.headers['content-type'] || /^text\//i.test(String(req.headers['content-type'])), limit: '100kb' }));
+router.use((req: Request, _res: Response, next: NextFunction) => {
+  if (typeof req.body === 'string') {
+    try {
+      req.body = JSON.parse(req.body);
+    } catch {
+      req.body = {};
+    }
+  }
+  next();
+});
 router.use(limiter, requireIntegrationKey);
 
 router.post(
   '/complaints',
   asyncHandler(async (req: Request, res: Response) => {
-    const parsed = complaintSchema.safeParse(normaliseBody(req.body));
+    const body = normaliseBody(req.body);
+    // AiSensy's "Test" button sends the variable names themselves ("$customermobile") because no
+    // customer is chatting. Answer with the normal reply shape so the flow can be tested and its
+    // response fields mapped, but create nothing.
+    if (typeof body.phone === 'string' && /^(\$[A-Za-z_][\w.]*|\{\{.*\}\})$/.test(body.phone.trim())) {
+      // eslint-disable-next-line no-console
+      console.warn('[aisensy] test request (customer_mobile not filled in) - no ticket created');
+      res.status(200).json({
+        ok: true,
+        test: true,
+        ticketId: 'TEST-NO-TICKET',
+        status: 'New',
+        customerId: null,
+        customerName: 'Test',
+        customerCreated: false,
+        duplicate: false,
+        message:
+          'TEST ONLY: customer_mobile was not filled in, so no ticket was created. In a real chat this message shows the ticket number.',
+      });
+      return;
+    }
+    const parsed = complaintSchema.safeParse(body);
     if (!parsed.success) throw ApiError.badRequest('Invalid complaint payload', parsed.error.flatten());
     const d = parsed.data;
     const description = d.description ?? d.category ?? 'Complaint raised on WhatsApp (no details given).';
