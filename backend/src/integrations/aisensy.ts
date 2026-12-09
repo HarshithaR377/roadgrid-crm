@@ -34,17 +34,20 @@ const CATEGORIES: ComplaintCategory[] = [
 ];
 
 /** Words a customer might type or a chatbot button might send, mapped to a CRM category. */
+// Checked in order: specific parts (display, RFID, app, connector…) before the general "not working".
 const CATEGORY_KEYWORDS: [RegExp, ComplaintCategory][] = [
-  [/not\s*charg|charging\s*(fail|stop|issue|problem)|stops?\s*charg|session/i, 'Charging Failure'],
-  [/not\s*work|dead|no\s*power|won'?t\s*(start|turn)|switch(ed)?\s*off/i, 'Charger Not Working'],
-  [/\bapp\b|application|login|otp/i, 'App Not Working'],
-  [/rfid|card/i, 'RFID Issue'],
   [/display|screen|blank/i, 'Display Issue'],
+  [/rfid|card/i, 'RFID Issue'],
+  [/\bapp\b|application|login|otp/i, 'App Not Working'],
   [/pay|refund|amount|deduct|upi|bill/i, 'Payment Issue'],
-  [/offline|network|wifi|wi-fi|internet|connect/i, 'Connectivity Issue'],
   [/install/i, 'Installation Issue'],
-  [/damage|broken|crack|burn|accident/i, 'Physical Damage'],
   [/overheat|hot|heat|smoke/i, 'Overheating'],
+  [/damage|broken|crack|burn|accident/i, 'Physical Damage'],
+  [/offline|network|wifi|wi-fi|internet|connectivity/i, 'Connectivity Issue'],
+  [/connector|gun|plug|cable|lock/i, 'Charging Failure'],
+  [/not\s*charg|charging\s*(fail|stop|issue|problem)|stops?\s*charg|session/i, 'Charging Failure'],
+  [/emergency|e-?stop/i, 'Charger Not Working'],
+  [/not\s*work|dead|no\s*power|won'?t\s*(start|turn)|switch(ed)?\s*off/i, 'Charger Not Working'],
 ];
 
 function toCategory(...texts: (string | undefined)[]): ComplaintCategory {
@@ -82,8 +85,51 @@ function isPlaceholder(v: string): boolean {
   const t = v.trim();
   return t === '' || /^\{\{.*\}\}$/.test(t) || /^\$[A-Za-z_][\w.]*$/.test(t) || /^(null|undefined|none|na|n\/a)$/i.test(t);
 }
+/** An optional answer: placeholders count as missing, and an over-long answer is shortened rather than rejected. */
 const answer = (max: number) =>
-  z.preprocess((v) => (typeof v === 'string' && isPlaceholder(v) ? undefined : v), z.string().trim().max(max).optional());
+  z.preprocess(
+    (v) => (typeof v === 'string' ? (isPlaceholder(v) ? undefined : v.trim().slice(0, max)) : v),
+    z.string().optional(),
+  );
+
+const pick = (o: Record<string, unknown>, keys: string[]): string | undefined => {
+  for (const k of keys) {
+    const v = o[k];
+    if ((typeof v === 'string' && v.trim() && !isPlaceholder(v)) || typeof v === 'number') return String(v).trim();
+  }
+  return undefined;
+};
+
+/**
+ * AiSensy sends some answers as objects rather than text: a shared WhatsApp location
+ * ({name, address, latitude, longitude}), or a media object ({url, ...}). Turn them into text.
+ * A string holding such an object as JSON is handled too.
+ */
+function answerToText(v: unknown): unknown {
+  if (typeof v === 'string') {
+    const t = v.trim();
+    if (!/^[{[]/.test(t)) return v;
+    try {
+      v = JSON.parse(t);
+    } catch {
+      return v;
+    }
+  }
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (Array.isArray(v)) return v.map((x) => answerToText(x)).filter((x) => typeof x === 'string' && x).join(', ') || undefined;
+  if (!v || typeof v !== 'object') return v;
+  const o = v as Record<string, unknown>;
+  const url = pick(o, ['url', 'link', 'mediaUrl', 'media_url', 'fileUrl', 'file_url']);
+  if (url && /^https?:\/\//i.test(url)) return url;
+  const lat = pick(o, ['latitude', 'lat']);
+  const lng = pick(o, ['longitude', 'lng', 'long', 'lon']);
+  const words = [pick(o, ['name', 'label', 'title']), pick(o, ['address', 'formatted_address', 'formattedAddress', 'text', 'value']), pick(o, ['city'])]
+    .filter((x, i, all): x is string => !!x && all.indexOf(x) === i);
+  const where = lat && lng ? `${lat}, ${lng} (https://maps.google.com/?q=${encodeURIComponent(lat)},${encodeURIComponent(lng)})` : undefined;
+  const parts = [...words, where].filter(Boolean);
+  if (parts.length) return parts.join(' - ');
+  return JSON.stringify(o).slice(0, 500);
+}
 
 /** AiSensy flow field names → our names. */
 const FIELD_ALIASES: Record<string, string> = {
@@ -98,15 +144,55 @@ const FIELD_ALIASES: Record<string, string> = {
   charger_id: 'chargerId',
 };
 
-function normaliseBody(body: unknown): Record<string, unknown> {
+/** Some senders wrap the fields as {"data": {...}} or send them as a JSON string; unwrap both. */
+function unwrapBody(body: unknown): unknown {
+  for (let i = 0; i < 3; i++) {
+    if (typeof body === 'string') {
+      try {
+        body = JSON.parse(body);
+        continue;
+      } catch {
+        return {};
+      }
+    }
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
+      const keys = Object.keys(body);
+      if (keys.length === 1 && ['data', 'body', 'payload'].includes(keys[0])) {
+        body = (body as Record<string, unknown>)[keys[0]];
+        continue;
+      }
+    }
+    break;
+  }
+  return body;
+}
+
+function normaliseBody(raw: unknown): Record<string, unknown> {
+  const body = unwrapBody(raw);
   const out: Record<string, unknown> = {};
   if (body && typeof body === 'object') {
-    for (const [k, v] of Object.entries(body as Record<string, unknown>)) {
-      const key = FIELD_ALIASES[k] ?? k;
+    for (const [k, v0] of Object.entries(body as Record<string, unknown>)) {
+      const v = answerToText(v0);
+      const key = FIELD_ALIASES[k] ?? FIELD_ALIASES[k.trim().toLowerCase()] ?? k.trim();
       if (out[key] === undefined || (typeof out[key] === 'string' && isPlaceholder(out[key] as string))) out[key] = v;
     }
   }
   return out;
+}
+
+/** What arrived, for the server log: field names with a masked hint of each value (no full phone numbers or text). */
+function describeForLog(raw: unknown): string {
+  const body = unwrapBody(raw);
+  if (!body || typeof body !== 'object') return `body is ${body === undefined ? 'missing' : typeof body}`;
+  return Object.entries(body as Record<string, unknown>)
+    .map(([k, v]) => {
+      if (typeof v !== 'string') return `${k}=<${v === null ? 'null' : typeof v}>`;
+      const t = v.trim();
+      if (t === '') return `${k}=<empty>`;
+      if (isPlaceholder(t)) return `${k}=<unfilled ${t.slice(0, 30)}>`;
+      return `${k}=<${t.length} chars, starts "${t.slice(0, 2)}">`;
+    })
+    .join(', ');
 }
 
 const complaintSchema = z.object({
@@ -118,7 +204,7 @@ const complaintSchema = z.object({
   name: answer(120),
   email: answer(160),
   company: answer(160),
-  location: answer(80),
+  location: answer(300),
   chargerId: answer(60),
   category: answer(80),
   description: answer(4000),
@@ -274,7 +360,7 @@ router.post(
     // response fields mapped, but create nothing.
     if (typeof body.phone === 'string' && /^(\$[A-Za-z_][\w.]*|\{\{.*\}\})$/.test(body.phone.trim())) {
       // eslint-disable-next-line no-console
-      console.warn('[aisensy] test request (customer_mobile not filled in) - no ticket created');
+      console.warn(`[aisensy] test request (customer_mobile not filled in) - no ticket created. received: ${describeForLog(req.body)}`);
       res.status(200).json({
         ok: true,
         test: true,
@@ -290,7 +376,13 @@ router.post(
       return;
     }
     const parsed = complaintSchema.safeParse(body);
-    if (!parsed.success) throw ApiError.badRequest('Invalid complaint payload', parsed.error.flatten());
+    if (!parsed.success) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[aisensy] complaint rejected. content-type: ${req.headers['content-type'] ?? 'none'}. received: ${describeForLog(req.body)}. problems: ${JSON.stringify(parsed.error.flatten().fieldErrors)}`,
+      );
+      throw ApiError.badRequest('Invalid complaint payload', parsed.error.flatten());
+    }
     const d = parsed.data;
     const description = d.description ?? d.category ?? 'Complaint raised on WhatsApp (no details given).';
     const mediaUrl = d.media && /^https?:\/\//i.test(d.media) ? d.media : undefined;
