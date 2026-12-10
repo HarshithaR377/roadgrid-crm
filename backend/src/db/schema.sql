@@ -432,3 +432,44 @@ CREATE TABLE IF NOT EXISTS user_notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_user_notifications_user ON user_notifications (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_user_notifications_unread ON user_notifications (user_id) WHERE read_at IS NULL;
+
+-- ===================== Data clean-up: WhatsApp addresses saved as raw JSON =====================
+-- Early AiSensy complaints stored the chatbot's address object as JSON text. Turn those into a readable
+-- address (customers: city, state; ticket descriptions: the full address). Rows that are not such JSON
+-- are left alone, so running this again changes nothing.
+DO $$
+DECLARE
+  r RECORD;
+  j jsonb;
+  v jsonb;
+  short_txt text;
+  full_txt text;
+  raw text;
+BEGIN
+  FOR r IN SELECT id, location FROM customers WHERE location LIKE '{%' LOOP
+    BEGIN
+      j := r.location::jsonb;
+      v := COALESCE(j->'values', j);
+      short_txt := NULLIF(concat_ws(', ', NULLIF(v->>'city', ''), NULLIF(v->>'state', '')), '');
+      short_txt := COALESCE(short_txt, NULLIF(v->>'address', ''), 'Not provided');
+      UPDATE customers SET location = left(short_txt, 120) WHERE id = r.id;
+    EXCEPTION WHEN others THEN NULL; -- not JSON after all: keep it
+    END;
+  END LOOP;
+
+  FOR r IN SELECT id, description FROM tickets WHERE description LIKE '%Location given on WhatsApp: {%' LOOP
+    BEGIN
+      raw := substring(r.description FROM 'Location given on WhatsApp: (\{[^\n]*)');
+      j := raw::jsonb;
+      v := COALESCE(j->'values', j);
+      full_txt := concat_ws(', ', NULLIF(v->>'address', ''), NULLIF(v->>'landmark_area', ''), NULLIF(v->>'city', ''), NULLIF(v->>'state', ''));
+      IF NULLIF(v->>'in_pin_code', '') IS NOT NULL THEN
+        full_txt := CASE WHEN full_txt = '' THEN v->>'in_pin_code' ELSE full_txt || ' - ' || (v->>'in_pin_code') END;
+      END IF;
+      IF full_txt <> '' THEN
+        UPDATE tickets SET description = replace(r.description, raw, full_txt) WHERE id = r.id;
+      END IF;
+    EXCEPTION WHEN others THEN NULL;
+    END;
+  END LOOP;
+END $$;

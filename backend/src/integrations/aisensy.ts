@@ -105,6 +105,48 @@ const pick = (o: Record<string, unknown>, keys: string[]): string | undefined =>
  * ({name, address, latitude, longitude}), or a media object ({url, ...}). Turn them into text.
  * A string holding such an object as JSON is handled too.
  */
+/**
+ * A WhatsApp address or location, as AiSensy's Address block sends it, e.g.
+ * {"saved_address_id":"AD-…","values":{"name":"Priya","address":"12 MG Road","landmark_area":"Near Metro",
+ *  "city":"Bengaluru","state":"Karnataka","in_pin_code":"560001","phone_number":"…"}}
+ * or a shared pin {name, address, latitude, longitude}. Returns the full address and a short one
+ * (the city) for the customer record; undefined when the object is not an address.
+ */
+function addressFromObject(v: unknown): { full: string; short: string } | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  let o = v as Record<string, unknown>;
+  if (o.values && typeof o.values === 'object' && !Array.isArray(o.values)) o = { ...o, ...(o.values as Record<string, unknown>) };
+  const street = pick(o, ['address', 'formatted_address', 'formattedAddress', 'address_line', 'street']);
+  const landmark = pick(o, ['landmark_area', 'landmark', 'area', 'locality']);
+  const city = pick(o, ['city', 'town', 'district']);
+  const state = pick(o, ['state', 'region']);
+  const pin = pick(o, ['in_pin_code', 'pin_code', 'pincode', 'pin', 'postal_code', 'zip']);
+  const lat = pick(o, ['latitude', 'lat']);
+  const lng = pick(o, ['longitude', 'lng', 'long', 'lon']);
+  const placeName = street || city ? undefined : pick(o, ['name', 'label', 'title']); // for a shared pin only; in an address "name" is the person
+  const lines = [placeName, street, landmark, city, state].filter((x, i, all): x is string => !!x && all.indexOf(x) === i);
+  let full = lines.join(', ');
+  if (pin) full = full ? `${full} - ${pin}` : pin;
+  if (lat && lng) {
+    const map = `https://maps.google.com/?q=${encodeURIComponent(lat)},${encodeURIComponent(lng)}`;
+    full = full ? `${full} (map: ${map})` : `${lat}, ${lng} (map: ${map})`;
+  }
+  if (!full) return undefined;
+  const short = [city, state].filter(Boolean).join(', ') || placeName || street || full;
+  return { full, short: short.slice(0, 120) };
+}
+
+function parseJsonObject(v: unknown): unknown {
+  if (typeof v !== 'string') return v;
+  const t = v.trim();
+  if (!/^[{[]/.test(t)) return v;
+  try {
+    return JSON.parse(t);
+  } catch {
+    return v;
+  }
+}
+
 function answerToText(v: unknown): unknown {
   if (typeof v === 'string') {
     const t = v.trim();
@@ -121,14 +163,15 @@ function answerToText(v: unknown): unknown {
   const o = v as Record<string, unknown>;
   const url = pick(o, ['url', 'link', 'mediaUrl', 'media_url', 'fileUrl', 'file_url']);
   if (url && /^https?:\/\//i.test(url)) return url;
-  const lat = pick(o, ['latitude', 'lat']);
-  const lng = pick(o, ['longitude', 'lng', 'long', 'lon']);
-  const words = [pick(o, ['name', 'label', 'title']), pick(o, ['address', 'formatted_address', 'formattedAddress', 'text', 'value']), pick(o, ['city'])]
-    .filter((x, i, all): x is string => !!x && all.indexOf(x) === i);
-  const where = lat && lng ? `${lat}, ${lng} (https://maps.google.com/?q=${encodeURIComponent(lat)},${encodeURIComponent(lng)})` : undefined;
-  const parts = [...words, where].filter(Boolean);
-  if (parts.length) return parts.join(' - ');
-  return JSON.stringify(o).slice(0, 500);
+  const address = addressFromObject(o);
+  if (address) return address.full;
+  const text = pick(o, ['text', 'value', 'name', 'label', 'title']);
+  if (text) return text;
+  // Unknown shape: keep only the readable values, never raw JSON.
+  const values = Object.values(o.values && typeof o.values === 'object' ? (o.values as Record<string, unknown>) : o)
+    .filter((x): x is string | number => (typeof x === 'string' && !!x.trim() && !isPlaceholder(x)) || typeof x === 'number')
+    .map(String);
+  return values.length ? values.join(', ').slice(0, 500) : undefined;
 }
 
 /** AiSensy flow field names → our names. */
@@ -174,7 +217,10 @@ function normaliseBody(raw: unknown): Record<string, unknown> {
     for (const [k, v0] of Object.entries(body as Record<string, unknown>)) {
       const v = answerToText(v0);
       const key = FIELD_ALIASES[k] ?? FIELD_ALIASES[k.trim().toLowerCase()] ?? k.trim();
-      if (out[key] === undefined || (typeof out[key] === 'string' && isPlaceholder(out[key] as string))) out[key] = v;
+      if (out[key] === undefined || (typeof out[key] === 'string' && isPlaceholder(out[key] as string))) {
+        out[key] = v;
+        if (key === 'location') out.locationShort = addressFromObject(parseJsonObject(v0))?.short;
+      }
     }
   }
   return out;
@@ -205,6 +251,7 @@ const complaintSchema = z.object({
   email: answer(160),
   company: answer(160),
   location: answer(300),
+  locationShort: answer(120),
   chargerId: answer(60),
   category: answer(80),
   description: answer(4000),
@@ -400,7 +447,7 @@ router.post(
             company: d.company ?? name,
             phone: d.phone,
             email: d.email && /^\S+@\S+\.\S+$/.test(d.email) ? d.email : '',
-            location: d.location ?? 'Not provided',
+            location: d.locationShort ?? d.location?.slice(0, 120) ?? 'Not provided',
           }),
       );
       customer = { id: created.id, name: created.name };
