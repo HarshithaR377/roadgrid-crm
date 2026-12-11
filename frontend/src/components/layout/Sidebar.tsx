@@ -36,17 +36,15 @@ export function Sidebar({ collapsed, setCollapsed }: SidebarProps) {
   return (
     <div className={`sidebar${collapsed ? ' collapsed' : ''}`}>
       <div className="sidebar-head">
-        <div className="logo-badge">R</div>
-        {!collapsed && (
-          <div>
-            <div className="name wordmark">ROADGRID</div>
-            <div className="sub">Support &amp; Service CRM</div>
-          </div>
+        {collapsed ? (
+          <img className="sidebar-logo" src="/roadgrid-login-logo-02.png" alt="Roadgrid logo" />
+        ) : (
+          <img className="sidebar-logo" src="/roadgrid-logo.png" alt="ROADGRID CRM" />
         )}
+        <button className="collapse-btn" onClick={() => setCollapsed((c) => !c)} title="Toggle sidebar">
+          <Icon name={collapsed ? 'chevronRight' : 'chevronLeft'} size={15} />
+        </button>
       </div>
-      <button className="collapse-btn" onClick={() => setCollapsed((c) => !c)} title="Toggle sidebar">
-        <Icon name={collapsed ? 'chevronRight' : 'chevronLeft'} size={15} />
-      </button>
       <div className="sidebar-nav">
         <NavLink
           to="/raise-complaint"

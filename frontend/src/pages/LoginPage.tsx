@@ -24,9 +24,9 @@ export function LoginPage() {
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg)' }}>
-      <form onSubmit={handleSubmit} className="card card-pad" style={{ width: '100%', maxWidth: 360 }}>
-        <h3 style={{ marginTop: 0 }}>ROADGRID CRM</h3>
-        <p style={{ color: 'var(--ink-faint)', fontSize: 13, marginTop: -8 }}>Sign in to continue</p>
+      <form onSubmit={handleSubmit} className="card card-pad" style={{ width: '100%', maxWidth: 360, borderColor: 'rgba(18, 184, 134, 0.35)' }}>
+        <img className="login-logo" src="/roadgrid-login-logo-02.png" alt="Roadgrid logo" />
+        <h3 style={{ marginTop: 0, textAlign: 'center' }}>ROADGRID CRM</h3>
 
         <div className="field" style={{ marginBottom: 12 }}>
           <label htmlFor="email">Email</label>
@@ -55,10 +55,10 @@ export function LoginPage() {
 
         {error && <div style={{ color: 'var(--red)', fontSize: 13, marginBottom: 12 }}>{error}</div>}
 
-        <button type="submit" className="btn btn-primary" disabled={submitting} style={{ width: '100%' }}>
+        <button type="submit" className="btn btn-primary" disabled={submitting} style={{ width: '100%', justifyContent: 'center' }}>
           {submitting ? 'Signing in…' : 'Sign in'}
         </button>
-        <div style={{ textAlign: 'center', marginTop: 12, fontSize: 13 }}>
+        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12, fontSize: 13 }}>
           <Link to="/forgot-password" className="cell-link">
             Forgot password?
           </Link>
