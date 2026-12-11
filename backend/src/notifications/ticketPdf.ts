@@ -43,7 +43,7 @@ export interface TicketPdfDetails {
   latestMessage?: string;
 }
 
-const GREEN = '#0B6E4F';
+const GREEN = '#25332F';
 const DARK = '#16221F';
 const MUTED = '#5B6B68';
 const LINE = '#E4E9E7';

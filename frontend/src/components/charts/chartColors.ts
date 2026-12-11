@@ -10,5 +10,5 @@ export function toneColor(tone?: BadgeTone): string {
     green: '#12B886',
     darkgrey: '#42504D',
   };
-  return tone ? (map[tone] ?? '#0B3B36') : '#0B3B36';
+  return tone ? (map[tone] ?? '#25332F') : '#25332F';
 }

@@ -6,9 +6,9 @@
   --ink-soft: #5B6B68;
   --ink-faint: #8B9C99;
   --line: #E4E9E7;
-  --brand: #0B3B36;
-  --brand-dark: #082A26;
-  --brand-tint: #E7F3F0;
+  --brand: #25332F;
+  --brand-dark: #1A2421;
+  --brand-tint: #E9EDEC;
   --accent: #12B886;
   --accent-tint: #E4F8F1;
   --amber: #B7791F;
@@ -23,8 +23,8 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
-  --shadow-card: 0 1px 2px rgba(11,59,54,0.06), 0 1px 1px rgba(11,59,54,0.04);
-  --shadow-pop: 0 12px 32px rgba(8,42,38,0.18);
+  --shadow-card: 0 1px 2px rgba(37,51,47,0.06), 0 1px 1px rgba(37,51,47,0.04);
+  --shadow-pop: 0 12px 32px rgba(26,36,33,0.18);
   font-synthesis: none; /* Century Gothic ships its own bold, so no fake bold is needed. */
 }
 *{box-sizing:border-box;}

@@ -82,7 +82,7 @@ export function ticketEmail(
   ].join('\n');
 
   const html = emailLayout({
-    accent: '#0B6E4F',
+    accent: '#25332F',
     eyebrow: copy.subject,
     title: d.ticketId,
     greeting: recipientName,
@@ -122,7 +122,7 @@ export function customerUpdateEmail(
   ].join('\n');
 
   const html = emailLayout({
-    accent: '#0B6E4F',
+    accent: '#25332F',
     eyebrow: 'Ticket update',
     title: d.ticketId,
     greeting: recipientName,
@@ -169,7 +169,7 @@ function emailLayout(p: {
           .join('')}
       </table>
       ${p.note ? `<p style="margin:18px 0 0;font-size:13px;color:#5B6B68">&#128206; ${escapeHtml(p.note)}</p>` : ''}
-      ${p.link ? `<p style="margin:20px 0 0"><a href="${escapeHtml(p.link)}" style="display:inline-block;background:#0B3B36;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600">${escapeHtml(p.button)}</a></p>` : ''}
+      ${p.link ? `<p style="margin:20px 0 0"><a href="${escapeHtml(p.link)}" style="display:inline-block;background:#25332F;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600">${escapeHtml(p.button)}</a></p>` : ''}
     </td></tr>
     <tr><td style="padding:12px 24px;font-size:11px;color:#8A9895;border-top:1px solid #E4E9E7">ROADGRID India Private Limited — this is an automated message.</td></tr>
   </table>
@@ -239,7 +239,7 @@ export function slaAlertEmail(d: SlaAlertDetails, recipientName: string): { subj
           )
           .join('')}
       </table>
-      <p style="margin:20px 0 0"><a href="${escapeHtml(link)}" style="display:inline-block;background:#0B3B36;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600">Open ticket</a></p>
+      <p style="margin:20px 0 0"><a href="${escapeHtml(link)}" style="display:inline-block;background:#25332F;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600">Open ticket</a></p>
     </td></tr>
   </table>
 </body></html>`;
@@ -253,7 +253,7 @@ export function passwordResetEmail(recipientName: string, link: string, ttlMinut
   const intro = `We received a request to reset the password for your ROADGRID CRM account. The link below works once and expires in ${ttlMinutes} minutes. If you did not ask for this, you can ignore this email — your password stays the same.`;
   const text = [`Hi ${recipientName},`, '', intro, '', `Reset your password: ${link}`].join('\n');
   const html = emailLayout({
-    accent: '#0B3B36',
+    accent: '#25332F',
     eyebrow: 'Account security',
     title: 'Password reset',
     greeting: recipientName,
