@@ -8,7 +8,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "migrate": "ts-node src/db/migrate.ts",
-    "seed": "ts-node src/db/seed.ts"
+    "seed": "ts-node src/db/seed.ts",
+    "cleanup-demo": "ts-node src/db/cleanupDemoData.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
