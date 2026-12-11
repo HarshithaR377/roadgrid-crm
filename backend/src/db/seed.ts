@@ -81,7 +81,7 @@ async function seed() {
       `INSERT INTO chargers (id, model, type, power, install_date, warranty_start, warranty_end, firmware, status, last_maintenance, customer_id, location, address)
        VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8,$9,$10,$11,$12)
        ON CONFLICT (id) DO NOTHING`,
-      [id, model.label, model.type, model.power, installDate, warrantyEnd.toISOString().slice(0, 10), firmware, status, daysAgoISO(lastMaintOffset), customerId, custRow.location, `${custRow.location} RoadGrid charging site`],
+      [id, model.label, model.type, model.power, installDate, warrantyEnd.toISOString().slice(0, 10), firmware, status, daysAgoISO(lastMaintOffset), customerId, custRow.location, `${custRow.location} ROADGRID charging site`],
     );
     chargerIds.push({ id, customerId });
   }

@@ -171,7 +171,7 @@ export async function createTicket(input: CreateTicketInput): Promise<Ticket> {
 
     await pushTimeline(client, id, `Customer complaint received via ${input.source}.`, 'System');
     await pushTimeline(client, id, `Ticket ${id} automatically created.`, 'System');
-    await logAutoEmail(client, id, `We have received your complaint. Your RoadGrid support ticket ${id} is registered with status New.`);
+    await logAutoEmail(client, id, `We have received your complaint. Your ROADGRID support ticket ${id} is registered with status New.`);
   });
 
   queueTicketNotification('created', id, 'New');
@@ -270,7 +270,7 @@ export async function assignEngineer(ticketId: string, engineerId: string, assig
     await client.query(`UPDATE tickets SET assigned_engineer_id = $1, status = $2 WHERE id = $3`, [engineerId, newStatus, ticketId]);
     await client.query(`INSERT INTO ticket_assignments (ticket_id, engineer_id, assigned_by) VALUES ($1,$2,$3)`, [ticketId, engineerId, assignedBy ?? null]);
     await pushTimeline(client, ticketId, `Ticket assigned to ${engineer.name}.`);
-    await logAutoEmail(client, ticketId, `Your RoadGrid support ticket ${ticketId} has been assigned to our service engineer ${engineer.name}. Status: ${newStatus}.`);
+    await logAutoEmail(client, ticketId, `Your ROADGRID support ticket ${ticketId} has been assigned to our service engineer ${engineer.name}. Status: ${newStatus}.`);
     return newStatus as string;
   });
   queueTicketNotification('assigned', ticketId, statusAfter);
@@ -462,7 +462,7 @@ export async function sendCustomerUpdate(ticketId: string, message: string, acto
 const MANUAL_UPDATE_STATUSES: TicketStatus[] = ['Assigned', 'In Progress'];
 
 function resolvedMessage(ticketId: string): string {
-  return `Your RoadGrid support ticket ${ticketId} has been resolved. Status: Resolved.`;
+  return `Your ROADGRID support ticket ${ticketId} has been resolved. Status: Resolved.`;
 }
 
 /**

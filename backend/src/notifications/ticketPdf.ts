@@ -38,7 +38,7 @@ function plain(message: string): string {
 /** Builds a one-to-two page PDF summary of a ticket for the customer. */
 export function buildTicketPdf(d: TicketPdfDetails): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margin: 50, info: { Title: `RoadGrid ticket ${d.ticketId}`, Author: 'RoadGrid India Private Limited' } });
+    const doc = new PDFDocument({ size: 'A4', margin: 50, info: { Title: `ROADGRID ticket ${d.ticketId}`, Author: 'ROADGRID India Private Limited' } });
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -49,7 +49,7 @@ export function buildTicketPdf(d: TicketPdfDetails): Promise<Buffer> {
 
     // Header band
     doc.rect(0, 0, doc.page.width, 90).fill(GREEN);
-    doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(20).text('RoadGrid Support', left, 28);
+    doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(20).text('ROADGRID Support', left, 28);
     doc.font('Helvetica').fontSize(10).text('Service ticket summary', left, 54);
     doc.font('Helvetica-Bold').fontSize(12).text(d.ticketId, left, 34, { width, align: 'right' });
     doc.font('Helvetica').fontSize(10).text(`Status: ${d.status}`, left, 54, { width, align: 'right' });
@@ -80,7 +80,7 @@ export function buildTicketPdf(d: TicketPdfDetails): Promise<Buffer> {
 
     doc.font('Helvetica').fontSize(11).fillColor(DARK).text(`Dear ${d.customerName},`, left, doc.y);
     doc.moveDown(0.4);
-    paragraph('Here are the latest details of your service ticket with RoadGrid. Please quote the ticket number when you contact us.');
+    paragraph('Here are the latest details of your service ticket with ROADGRID. Please quote the ticket number when you contact us.');
 
     if (d.latestMessage) {
       section('Latest update');
@@ -120,7 +120,7 @@ export function buildTicketPdf(d: TicketPdfDetails): Promise<Buffer> {
 
     doc.moveDown(1.5);
     doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(
-      `Generated on ${fmt(new Date())}. This document was produced automatically by RoadGrid India Private Limited. ` +
+      `Generated on ${fmt(new Date())}. This document was produced automatically by ROADGRID India Private Limited. ` +
         'If the problem continues, please reply to the email or call our support team.',
       left,
       doc.y,

@@ -39,7 +39,7 @@ export function Sidebar({ collapsed, setCollapsed }: SidebarProps) {
         <div className="logo-badge">R</div>
         {!collapsed && (
           <div>
-            <div className="name wordmark">RoadGrid</div>
+            <div className="name wordmark">ROADGRID</div>
             <div className="sub">Support &amp; Service CRM</div>
           </div>
         )}
@@ -70,7 +70,7 @@ export function Sidebar({ collapsed, setCollapsed }: SidebarProps) {
       </div>
       {!collapsed && (
         <div className="sidebar-foot">
-          RoadGrid CRM · v2.4
+          ROADGRID CRM · v2.4
           <br />
           EV Charger Support Suite
         </div>

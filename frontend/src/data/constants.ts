@@ -107,7 +107,7 @@ function descriptionFor(category: ComplaintCategory, customerName: string, charg
   const map: Record<ComplaintCategory, string> = {
     'Charging Failure': `Charging session stops midway at ${customerName} site. Charger ${chargerId} shows fault after ~10 minutes of charging.`,
     'Charger Not Working': `Charger ${chargerId} at ${customerName} is completely unresponsive. Display is blank and no power output.`,
-    'App Not Working': `Customer unable to start charging session from RoadGrid app for charger ${chargerId}. App shows "session failed" error.`,
+    'App Not Working': `Customer unable to start charging session from ROADGRID app for charger ${chargerId}. App shows "session failed" error.`,
     'Connectivity Issue': `Charger ${chargerId} frequently going offline on the backend dashboard, affecting remote monitoring.`,
     'RFID Issue': `RFID card not being recognised at charger ${chargerId}. Customer has tried two different registered cards.`,
     'Display Issue': `Charger ${chargerId} screen is flickering and occasionally goes blank during a charging session.`,

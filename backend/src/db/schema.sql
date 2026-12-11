@@ -1,5 +1,5 @@
 -- ============================================================================
--- RoadGrid CRM — PostgreSQL schema
+-- ROADGRID CRM — PostgreSQL schema
 -- Mirrors the entities and enums used by the React/TypeScript frontend
 -- (src/types/*.ts). Run via `npm run migrate`.
 -- ============================================================================

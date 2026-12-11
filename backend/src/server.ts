@@ -29,6 +29,6 @@ app.use(errorHandler);
 const PORT = Number(process.env.PORT) || 4000;
 app.listen(PORT, () => {
   // eslint-disable-next-line no-console
-  console.log(`RoadGrid CRM backend listening on http://localhost:${PORT}`);
+  console.log(`ROADGRID CRM backend listening on http://localhost:${PORT}`);
   startSlaMonitor();
 });

@@ -25,7 +25,7 @@ export function LoginPage() {
   return (
     <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg)' }}>
       <form onSubmit={handleSubmit} className="card card-pad" style={{ width: '100%', maxWidth: 360 }}>
-        <h3 style={{ marginTop: 0 }}>RoadGrid CRM</h3>
+        <h3 style={{ marginTop: 0 }}>ROADGRID CRM</h3>
         <p style={{ color: 'var(--ink-faint)', fontSize: 13, marginTop: -8 }}>Sign in to continue</p>
 
         <div className="field" style={{ marginBottom: 12 }}>

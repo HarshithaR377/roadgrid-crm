@@ -24,7 +24,7 @@ function titleForPath(pathname: string): string {
   const segment = pathname.split('/').filter(Boolean)[0] ?? 'dashboard';
   if (segment === 'tickets' && pathname.split('/').filter(Boolean).length > 1) return 'Ticket Detail';
   if (segment === 'customers' && pathname.split('/').filter(Boolean).length > 1) return 'Customer Profile';
-  return PAGE_TITLES[segment] ?? 'RoadGrid CRM';
+  return PAGE_TITLES[segment] ?? 'ROADGRID CRM';
 }
 
 /** One row in the header search dropdown. */

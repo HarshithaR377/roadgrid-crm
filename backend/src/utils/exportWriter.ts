@@ -94,7 +94,7 @@ export async function sendExport(res: Response, format: ExportFormat, baseName: 
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     // Shared strings: text is stored as plain text cells (t="s"), never as formulas or formula results.
     const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: res, useStyles: true, useSharedStrings: true });
-    workbook.creator = 'RoadGrid CRM';
+    workbook.creator = 'ROADGRID CRM';
     workbook.created = new Date();
     for (const sheet of sheets) {
       const ws = workbook.addWorksheet(sheet.name.slice(0, 31));

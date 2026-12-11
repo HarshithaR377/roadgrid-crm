@@ -21,7 +21,7 @@ interface CommunicationPanelProps {
 export function CommunicationPanel({ ticket, customerEmail, canSend, onSend }: CommunicationPanelProps) {
   const manual = MANUAL_UPDATE_STATUSES.includes(ticket.status);
   const [message, setMessage] = useState(
-    `Your RoadGrid support ticket ${ticket.id} is currently ${ticket.status}. We will update you shortly.`,
+    `Your ROADGRID support ticket ${ticket.id} is currently ${ticket.status}. We will update you shortly.`,
   );
   const [sending, setSending] = useState(false);
   const email = customerEmail?.trim();

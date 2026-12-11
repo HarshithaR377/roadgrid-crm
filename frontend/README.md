@@ -1,6 +1,6 @@
-# RoadGrid CRM — React + TypeScript + Vite
+# ROADGRID CRM — React + TypeScript + Vite
 
-A production-structured frontend for RoadGrid's EV charger complaint & service
+A production-structured frontend for ROADGRID's EV charger complaint & service
 CRM. Same UI, layout, colors, and workflows as the original HTML prototype —
 rebuilt as a typed, componentized, API-ready React app.
 

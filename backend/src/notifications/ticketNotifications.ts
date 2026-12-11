@@ -84,7 +84,7 @@ async function customerPdf(t: TicketRow, status: string, latestMessage?: string)
     updates: rows.map((r) => ({ time: new Date(r.created_at), message: r.message })),
     latestMessage,
   });
-  return [{ filename: `RoadGrid-${t.id}.pdf`, content, contentType: 'application/pdf' }];
+  return [{ filename: `ROADGRID-${t.id}.pdf`, content, contentType: 'application/pdf' }];
 }
 
 /**

@@ -14,7 +14,7 @@ export function AppLayout() {
       <div className="main-col">
         <Topbar />
         <div className="content">
-          {loading && <div className="empty-state">Loading RoadGrid CRM data…</div>}
+          {loading && <div className="empty-state">Loading ROADGRID CRM data…</div>}
           {!loading && error && <div className="empty-state">Something went wrong loading data: {error}</div>}
           {!loading && !error && <Outlet />}
         </div>

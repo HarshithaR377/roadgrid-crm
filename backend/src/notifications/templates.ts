@@ -30,7 +30,7 @@ const TICKET_COPY: Record<TicketEvent, { customer: { subject: string; intro: str
   created: {
     customer: {
       subject: 'We received your complaint',
-      intro: 'Thank you for contacting RoadGrid. We have registered your complaint and our team will look into it.',
+      intro: 'Thank you for contacting ROADGRID. We have registered your complaint and our team will look into it.',
     },
   },
   assigned: {
@@ -60,7 +60,7 @@ export function ticketEmail(
   const copy = TICKET_COPY[event][audience] ?? TICKET_COPY[event].customer;
   // Customers have no CRM login: they get the details as an attached PDF instead of a link.
   const link = audience === 'engineer' ? ticketLink(d.ticketId) : null;
-  const subject = `[RoadGrid] ${copy.subject}: ${d.ticketId}`;
+  const subject = `[ROADGRID] ${copy.subject}: ${d.ticketId}`;
   const rows: [string, string][] = [
     ['Ticket number', d.ticketId],
     ['Status', d.status],
@@ -78,7 +78,7 @@ export function ticketEmail(
     '',
     link ? `View the ticket: ${link}` : PDF_NOTE,
     '',
-    '— RoadGrid Support',
+    '— ROADGRID Support',
   ].join('\n');
 
   const html = emailLayout({
@@ -101,7 +101,7 @@ export function customerUpdateEmail(
   recipientName: string,
   message: string,
 ): { subject: string; text: string; html: string } {
-  const subject = `[RoadGrid] Update on your ticket ${d.ticketId}`;
+  const subject = `[ROADGRID] Update on your ticket ${d.ticketId}`;
   const rows: [string, string][] = [
     ['Ticket number', d.ticketId],
     ['Status', d.status],
@@ -118,7 +118,7 @@ export function customerUpdateEmail(
     '',
     PDF_NOTE,
     '',
-    '— RoadGrid Support',
+    '— ROADGRID Support',
   ].join('\n');
 
   const html = emailLayout({
@@ -171,7 +171,7 @@ function emailLayout(p: {
       ${p.note ? `<p style="margin:18px 0 0;font-size:13px;color:#5B6B68">&#128206; ${escapeHtml(p.note)}</p>` : ''}
       ${p.link ? `<p style="margin:20px 0 0"><a href="${escapeHtml(p.link)}" style="display:inline-block;background:#0B3B36;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600">${escapeHtml(p.button)}</a></p>` : ''}
     </td></tr>
-    <tr><td style="padding:12px 24px;font-size:11px;color:#8A9895;border-top:1px solid #E4E9E7">RoadGrid India Private Limited — this is an automated message.</td></tr>
+    <tr><td style="padding:12px 24px;font-size:11px;color:#8A9895;border-top:1px solid #E4E9E7">ROADGRID India Private Limited — this is an automated message.</td></tr>
   </table>
 </body></html>`;
 }
@@ -192,7 +192,7 @@ export function slaAlertEmail(d: SlaAlertDetails, recipientName: string): { subj
   const headline = overdue ? 'SLA overdue' : 'SLA at risk';
   const due = d.dueAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
   const link = ticketLink(d.ticketId);
-  const subject = `[RoadGrid] ${headline}: ${d.ticketId} (${d.priority})`;
+  const subject = `[ROADGRID] ${headline}: ${d.ticketId} (${d.priority})`;
   const rows: [string, string][] = [
     ['Ticket', d.ticketId],
     ['Status', d.status],
@@ -214,7 +214,7 @@ export function slaAlertEmail(d: SlaAlertDetails, recipientName: string): { subj
     '',
     `Open the ticket: ${link}`,
     '',
-    '— RoadGrid CRM',
+    '— ROADGRID CRM',
   ].join('\n');
 
   const accent = overdue ? '#C4302B' : '#B7791F';
@@ -249,8 +249,8 @@ export function slaAlertEmail(d: SlaAlertDetails, recipientName: string): { subj
 
 /** Password reset email. The link carries the one-time token; it is never logged. */
 export function passwordResetEmail(recipientName: string, link: string, ttlMinutes: number): { subject: string; text: string; html: string } {
-  const subject = 'Reset your RoadGrid CRM password';
-  const intro = `We received a request to reset the password for your RoadGrid CRM account. The link below works once and expires in ${ttlMinutes} minutes. If you did not ask for this, you can ignore this email — your password stays the same.`;
+  const subject = 'Reset your ROADGRID CRM password';
+  const intro = `We received a request to reset the password for your ROADGRID CRM account. The link below works once and expires in ${ttlMinutes} minutes. If you did not ask for this, you can ignore this email — your password stays the same.`;
   const text = [`Hi ${recipientName},`, '', intro, '', `Reset your password: ${link}`].join('\n');
   const html = emailLayout({
     accent: '#0B3B36',

@@ -1,4 +1,4 @@
-# RoadGrid CRM
+# ROADGRID CRM
 
 The project has a React frontend and a Node.js/Express API backed by PostgreSQL.
 Run the following commands from the project root in PowerShell.

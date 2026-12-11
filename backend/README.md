@@ -1,6 +1,6 @@
-# RoadGrid CRM — Backend
+# ROADGRID CRM — Backend
 
-Node.js + Express + TypeScript + PostgreSQL API for the RoadGrid CRM frontend
+Node.js + Express + TypeScript + PostgreSQL API for the ROADGRID CRM frontend
 (`../frontend`, or wherever you've placed the React app). It implements customers,
 chargers, engineers, the full ticket/complaint workflow, warranty tracking, service
 history, dashboard/report stats, and JWT authentication with role-based access.
