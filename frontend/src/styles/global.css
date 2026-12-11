@@ -504,5 +504,16 @@ table.data-table th.sorted .sort-arrow{ opacity:1; }
 .pick-row.selected{ border-color:var(--accent); background:var(--accent-tint); }
 .pick-row .grow{ flex:1; min-width:0; }
 .pick-row .t{ font-size:13.5px; font-weight:600; }
-.wizard-foot{ display:flex; justify-content:flex-end; gap:10px; margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
+/* Footer buttons stay in view at the bottom of the screen while a long list scrolls. */
+.wizard-foot{
+  display:flex; justify-content:flex-end; gap:10px; margin:18px -18px -18px; padding:14px 18px;
+  border-top:1px solid var(--line); background:var(--surface);
+  /* Negative offset = the .content bottom padding, so the bar sits flush with the bottom of the screen. */
+  position:sticky; bottom:-60px; z-index:3; border-radius:0 0 var(--radius-md) var(--radius-md);
+  box-shadow:0 -6px 14px -10px rgba(0,0,0,.18);
+}
+.owner-tag{ font-size:11px; font-weight:600; color:var(--brand); background:var(--accent-tint); border-radius:999px; padding:1px 8px; margin-left:8px; }
 .summary-strip{ display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+@media (max-width: 900px){
+  .wizard-foot{ bottom:-16px; }
+}

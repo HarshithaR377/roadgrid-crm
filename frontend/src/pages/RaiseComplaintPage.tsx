@@ -120,7 +120,7 @@ export function RaiseComplaintPage() {
   const [created, setCreated] = useState<{ ticket: Ticket; customer: Customer | null } | null>(null);
 
   const existingCharger: Charger | null = chargerMode === 'existing' ? chargers.find((c) => c.id === chargerId) ?? null : null;
-  // An existing charger already belongs to a customer: that is the complaint's customer.
+  // An existing charger's owner is suggested first, but any customer (or a new one) can raise the complaint.
   const ownerCustomer = existingCharger ? getCustomerById(existingCharger.customerId) ?? null : null;
   const pickedCustomer = customerMode === 'existing' ? customers.find((c) => c.id === customerId) ?? null : null;
 
@@ -133,8 +133,13 @@ export function RaiseComplaintPage() {
     [chargers, chargerQuery, getCustomerById],
   );
   const customerMatches = useMemo(
-    () => customers.filter((c) => includes(customerQuery, c.name, c.company, c.phone, c.email, c.id)).slice(0, 50),
-    [customers, customerQuery],
+    () =>
+      customers
+        .filter((c) => includes(customerQuery, c.name, c.company, c.phone, c.email, c.id))
+        // The charger's owner goes to the top of the list.
+        .sort((a, b) => Number(b.id === ownerCustomer?.id) - Number(a.id === ownerCustomer?.id))
+        .slice(0, 50),
+    [customers, customerQuery, ownerCustomer],
   );
 
   const setCh = (key: ChargerField) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
@@ -176,7 +181,6 @@ export function RaiseComplaintPage() {
   }
 
   function validateCustomer(): boolean {
-    if (existingCharger) return !!ownerCustomer;
     let next: FieldErrors<CustomerField | 'pick'>;
     if (customerMode === 'existing') {
       next = { pick: customerId ? undefined : 'Select a customer from the list, or switch to New Customer' };
@@ -204,8 +208,12 @@ export function RaiseComplaintPage() {
 
   function next() {
     if (step === 0 && validateCharger()) {
-      // A new charger can't have an owner yet; a new charger also takes the customer's location by default.
-      if (chargerMode === 'new') setCustomerErrors({});
+      setCustomerErrors({});
+      // For an existing charger, select its owner unless a customer was already chosen.
+      if (existingCharger && ownerCustomer && !customerId) {
+        setCustomerMode('existing');
+        setCustomerId(ownerCustomer.id);
+      }
       setStep(1);
     } else if (step === 1 && validateCustomer()) {
       setStep(2);
@@ -232,10 +240,7 @@ export function RaiseComplaintPage() {
       // 1. Customer
       let custId: string;
       let customer: Customer | null = null;
-      if (existingCharger) {
-        custId = existingCharger.customerId;
-        customer = ownerCustomer;
-      } else if (customerMode === 'existing') {
+      if (customerMode === 'existing') {
         custId = customerId;
         customer = pickedCustomer;
       } else if (savedCustomerId) {
@@ -305,11 +310,7 @@ export function RaiseComplaintPage() {
 
   // ---------- small pieces ----------
   const chargerLabel = existingCharger ? existingCharger.id : newCharger.id.trim() || 'New charger';
-  const customerLabel = existingCharger
-    ? ownerCustomer?.name ?? existingCharger.customerId
-    : customerMode === 'existing'
-      ? pickedCustomer?.name ?? ''
-      : newCustomer.name.trim() || 'New customer';
+  const customerLabel = customerMode === 'existing' ? pickedCustomer?.name ?? '' : newCustomer.name.trim() || 'New customer';
 
   const breadcrumbs = (
     <div className="stepper" aria-label="Raise complaint steps">
@@ -388,7 +389,12 @@ export function RaiseComplaintPage() {
                       <div
                         key={c.id}
                         className={'pick-row' + (c.id === chargerId ? ' selected' : '')}
-                        onClick={() => { setChargerId(c.id); setChargerErrors({}); }}
+                        onClick={() => {
+                          // Picking a different charger drops the previous charger's auto-selected owner.
+                          if (ownerCustomer && customerId === ownerCustomer.id && c.customerId !== ownerCustomer.id) setCustomerId('');
+                          setChargerId(c.id);
+                          setChargerErrors({});
+                        }}
                       >
                         <Icon name="chargers" size={18} />
                         <div className="grow">
@@ -468,23 +474,12 @@ export function RaiseComplaintPage() {
         {/* ---------------- Step 2: Customer ---------------- */}
         {step === 1 && (
           <>
-            <div className="panel-title">Who owns the charger?</div>
-            {existingCharger ? (
-              ownerCustomer ? (
-                <div className="pick-row selected" style={{ cursor: 'default' }}>
-                  <Avatar name={ownerCustomer.name} />
-                  <div className="grow">
-                    <div className="t">{ownerCustomer.name}</div>
-                    <div className="cell-sub">
-                      {ownerCustomer.company} · {ownerCustomer.phone} · {ownerCustomer.email} · {ownerCustomer.id}
-                    </div>
-                  </div>
-                  <Icon name="checkCircle" size={18} style={{ color: 'var(--accent)' }} />
-                </div>
-              ) : (
-                <div className="field-error">The owner of charger {existingCharger.id} could not be found.</div>
-              )
-            ) : (
+            <div className="panel-title">Who is raising the complaint?</div>
+            <div className="cell-sub" style={{ marginTop: -6, marginBottom: 12 }}>
+              {existingCharger
+                ? "The charger's owner is selected. Pick another customer or add a new one if someone else is reporting it."
+                : 'This customer will be registered as the owner of the new charger.'}
+            </div>
               <>
                 {modeToggle(customerMode, (m) => { setCustomerMode(m); setCustomerErrors({}); }, 'New Customer')}
                 {customerMode === 'existing' ? (
@@ -511,7 +506,10 @@ export function RaiseComplaintPage() {
                         >
                           <Avatar name={c.name} />
                           <div className="grow">
-                            <div className="t">{c.name}</div>
+                            <div className="t">
+                              {c.name}
+                              {c.id === ownerCustomer?.id && <span className="owner-tag">Charger owner</span>}
+                            </div>
                             <div className="cell-sub">
                               {c.company} · {c.phone} · {c.location}
                             </div>
@@ -550,12 +548,6 @@ export function RaiseComplaintPage() {
                   </div>
                 )}
               </>
-            )}
-            {existingCharger && (
-              <div className="cell-sub" style={{ marginTop: 10 }}>
-                An existing charger is already registered to this customer. To use another customer, go back and pick a different charger.
-              </div>
-            )}
           </>
         )}
 
