@@ -1,4 +1,26 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import PDFDocument from 'pdfkit';
+
+/**
+ * Century Gothic is used when its font files are on this machine (Windows has them;
+ * on Linux copy GOTHIC.TTF and GOTHICB.TTF into a folder and set PDF_FONT_DIR).
+ * The font is licensed, so it is not shipped with the code; without it the PDF uses Helvetica.
+ */
+const FONT_DIRS = [process.env.PDF_FONT_DIR, 'C:/Windows/Fonts', '/usr/share/fonts/truetype/msttcorefonts', '/usr/local/share/fonts'];
+function findFont(file: string): string | null {
+  for (const dir of FONT_DIRS) {
+    if (!dir) continue;
+    const p = path.join(dir, file);
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+const GOTHIC = findFont('GOTHIC.TTF');
+const GOTHIC_BOLD = findFont('GOTHICB.TTF');
+const HAS_GOTHIC = !!(GOTHIC && GOTHIC_BOLD);
+const REGULAR = HAS_GOTHIC ? 'CenturyGothic' : 'Helvetica';
+const BOLD = HAS_GOTHIC ? 'CenturyGothic-Bold' : 'Helvetica-Bold';
 
 /** What the customer may see about their ticket. Nothing internal (priority, SLA, remarks). */
 export interface TicketPdfDetails {
@@ -43,23 +65,27 @@ export function buildTicketPdf(d: TicketPdfDetails): Promise<Buffer> {
     doc.on('data', (c: Buffer) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
+    if (HAS_GOTHIC) {
+      doc.registerFont(REGULAR, GOTHIC as string);
+      doc.registerFont(BOLD, GOTHIC_BOLD as string);
+    }
 
     const left = doc.page.margins.left;
     const width = doc.page.width - left - doc.page.margins.right;
 
     // Header band
     doc.rect(0, 0, doc.page.width, 90).fill(GREEN);
-    doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(20).text('ROADGRID Support', left, 28);
-    doc.font('Helvetica').fontSize(10).text('Service ticket summary', left, 54);
-    doc.font('Helvetica-Bold').fontSize(12).text(d.ticketId, left, 34, { width, align: 'right' });
-    doc.font('Helvetica').fontSize(10).text(`Status: ${d.status}`, left, 54, { width, align: 'right' });
+    doc.fillColor('#FFFFFF').font(BOLD).fontSize(20).text('ROADGRID Support', left, 28);
+    doc.font(REGULAR).fontSize(10).text('Service ticket summary', left, 54);
+    doc.font(BOLD).fontSize(12).text(d.ticketId, left, 34, { width, align: 'right' });
+    doc.font(REGULAR).fontSize(10).text(`Status: ${d.status}`, left, 54, { width, align: 'right' });
 
     doc.fillColor(DARK).moveDown(0);
     doc.y = 115;
 
     const section = (title: string) => {
       doc.moveDown(0.8);
-      doc.font('Helvetica-Bold').fontSize(11).fillColor(GREEN).text(title.toUpperCase(), left, doc.y, { characterSpacing: 0.5 });
+      doc.font(BOLD).fontSize(11).fillColor(GREEN).text(title.toUpperCase(), left, doc.y, { characterSpacing: 0.5 });
       const y = doc.y + 3;
       doc.moveTo(left, y).lineTo(left + width, y).lineWidth(1).strokeColor(LINE).stroke();
       doc.y = y + 8;
@@ -69,16 +95,16 @@ export function buildTicketPdf(d: TicketPdfDetails): Promise<Buffer> {
     const row = (label: string, value: string | null | undefined) => {
       if (!value) return;
       const y = doc.y;
-      doc.font('Helvetica').fontSize(10).fillColor(MUTED).text(label, left, y, { width: 140 });
-      doc.font('Helvetica-Bold').fontSize(10).fillColor(DARK).text(value, left + 150, y, { width: width - 150 });
+      doc.font(REGULAR).fontSize(10).fillColor(MUTED).text(label, left, y, { width: 140 });
+      doc.font(BOLD).fontSize(10).fillColor(DARK).text(value, left + 150, y, { width: width - 150 });
       doc.y = Math.max(doc.y, y + 14) + 4;
     };
 
     const paragraph = (text: string) => {
-      doc.font('Helvetica').fontSize(10).fillColor(DARK).text(text, left, doc.y, { width, lineGap: 2 });
+      doc.font(REGULAR).fontSize(10).fillColor(DARK).text(text, left, doc.y, { width, lineGap: 2 });
     };
 
-    doc.font('Helvetica').fontSize(11).fillColor(DARK).text(`Dear ${d.customerName},`, left, doc.y);
+    doc.font(REGULAR).fontSize(11).fillColor(DARK).text(`Dear ${d.customerName},`, left, doc.y);
     doc.moveDown(0.4);
     paragraph('Here are the latest details of your service ticket with ROADGRID. Please quote the ticket number when you contact us.');
 
@@ -112,14 +138,14 @@ export function buildTicketPdf(d: TicketPdfDetails): Promise<Buffer> {
     if (d.updates.length) {
       section('Updates sent to you');
       for (const u of d.updates) {
-        doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(fmt(u.time), left, doc.y);
-        doc.font('Helvetica').fontSize(10).fillColor(DARK).text(plain(u.message), left, doc.y + 1, { width, lineGap: 1 });
+        doc.font(REGULAR).fontSize(9).fillColor(MUTED).text(fmt(u.time), left, doc.y);
+        doc.font(REGULAR).fontSize(10).fillColor(DARK).text(plain(u.message), left, doc.y + 1, { width, lineGap: 1 });
         doc.moveDown(0.5);
       }
     }
 
     doc.moveDown(1.5);
-    doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(
+    doc.font(REGULAR).fontSize(9).fillColor(MUTED).text(
       `Generated on ${fmt(new Date())}. This document was produced automatically by ROADGRID India Private Limited. ` +
         'If the problem continues, please reply to the email or call our support team.',
       left,

@@ -151,7 +151,7 @@ function emailLayout(p: {
   /** Small line shown under the details, e.g. that a PDF is attached. */
   note?: string;
 }): string {
-  return `<!doctype html><html><body style="margin:0;padding:24px;background:#F4F6F5;font-family:Arial,Helvetica,sans-serif;color:#16221F">
+  return `<!doctype html><html><body style="margin:0;padding:24px;background:#F4F6F5;font-family:'Century Gothic',CenturyGothic,AppleGothic,Arial,sans-serif;color:#16221F">
   <table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;border:1px solid #E4E9E7">
     <tr><td style="padding:20px 24px;border-bottom:3px solid ${p.accent}">
       <div style="font-size:12px;letter-spacing:.04em;color:${p.accent};font-weight:700;text-transform:uppercase">${escapeHtml(p.eyebrow)}</div>
@@ -218,7 +218,7 @@ export function slaAlertEmail(d: SlaAlertDetails, recipientName: string): { subj
   ].join('\n');
 
   const accent = overdue ? '#C4302B' : '#B7791F';
-  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#F4F6F5;font-family:Arial,Helvetica,sans-serif;color:#16221F">
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#F4F6F5;font-family:'Century Gothic',CenturyGothic,AppleGothic,Arial,sans-serif;color:#16221F">
   <table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;border:1px solid #E4E9E7">
     <tr><td style="padding:20px 24px;border-bottom:3px solid ${accent}">
       <div style="font-size:12px;letter-spacing:.04em;color:${accent};font-weight:700;text-transform:uppercase">${escapeHtml(headline)}</div>

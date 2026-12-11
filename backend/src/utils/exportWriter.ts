@@ -98,8 +98,8 @@ export async function sendExport(res: Response, format: ExportFormat, baseName: 
     workbook.created = new Date();
     for (const sheet of sheets) {
       const ws = workbook.addWorksheet(sheet.name.slice(0, 31));
-      ws.columns = sheet.columns.map((c) => ({ header: c.header, width: c.width ?? 18, style: c.numFmt ? { numFmt: c.numFmt } : {} }));
-      ws.getRow(1).font = { bold: true };
+      ws.columns = sheet.columns.map((c) => ({ header: c.header, width: c.width ?? 18, style: { font: { name: 'Century Gothic' }, ...(c.numFmt ? { numFmt: c.numFmt } : {}) } }));
+      ws.getRow(1).font = { name: 'Century Gothic', bold: true };
       ws.getRow(1).commit();
       for await (const batch of sheet.rows) {
         for (const row of batch) {
