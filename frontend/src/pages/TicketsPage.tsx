@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCrmData } from '@/context/CrmDataContext';
-import { useRaiseTicket } from '@/context/RaiseTicketContext';
 import { Icon } from '@/components/common/Icon';
 import { Badge } from '@/components/common/Badge';
 import { DataTable, type DataTableColumn } from '@/components/common/DataTable';
@@ -20,7 +19,6 @@ const FILTER_KEYS = ['status', 'priority', 'category', 'engineerId', 'sla'] as c
 
 export function TicketsPage() {
   const { tickets, engineers, getCustomerById, dataVersion } = useCrmData();
-  const { openRaiseTicket } = useRaiseTicket();
   const navigate = useNavigate();
 
   const list = useListState({ sortBy: 'createdDate', sortDir: 'desc' }, FILTER_KEYS);
@@ -162,9 +160,6 @@ export function TicketsPage() {
             params={{ q: list.q, status: f.status, priority: f.priority, category: f.category, engineerId: f.engineerId, sla: slaF, sortBy: list.sortBy, sortDir: list.sortDir }}
           />
         </div>
-        <button className="btn btn-primary" onClick={() => openRaiseTicket(null)}>
-          <Icon name="plus" size={15} /> Raise New Complaint
-        </button>
       </div>
       {error && (
         <div className="cell-sub" style={{ color: 'var(--red)', marginBottom: 10 }}>

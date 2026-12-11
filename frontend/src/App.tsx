@@ -1,5 +1,5 @@
 import React from 'react';
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { CrmDataProvider } from '@/context/CrmDataContext';
 import { ToastProvider } from '@/context/ToastContext';
@@ -18,7 +18,14 @@ import { ServiceHistoryPage } from '@/pages/ServiceHistoryPage';
 import { ReportsPage } from '@/pages/ReportsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { AuditLogPage } from '@/pages/AuditLogPage';
+import { RaiseComplaintPage } from '@/pages/RaiseComplaintPage';
 import { ForgotPasswordPage, ResetPasswordPage } from '@/pages/PasswordResetPages';
+
+/** A new visit to Raise Complaint (e.g. "Raise Another") starts the flow from a clean form. */
+function FreshRaiseComplaintPage() {
+  const location = useLocation();
+  return <RaiseComplaintPage key={location.key} />;
+}
 
 function AuthenticatedApp() {
   const { user, loading } = useAuth();
@@ -43,6 +50,7 @@ function AuthenticatedApp() {
             <Route element={<AppLayout />}>
               <Route index element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/raise-complaint" element={<FreshRaiseComplaintPage />} />
               <Route path="/customers" element={<CustomersPage />} />
               <Route path="/customers/:customerId" element={<CustomerDetailPage />} />
               <Route path="/chargers" element={<ChargersPage />} />

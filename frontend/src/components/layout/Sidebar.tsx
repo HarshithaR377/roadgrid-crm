@@ -48,6 +48,14 @@ export function Sidebar({ collapsed, setCollapsed }: SidebarProps) {
         <Icon name={collapsed ? 'chevronRight' : 'chevronLeft'} size={15} />
       </button>
       <div className="sidebar-nav">
+        <NavLink
+          to="/raise-complaint"
+          className={({ isActive }: { isActive: boolean }) => 'nav-raise' + (isActive ? ' active' : '')}
+          title="Raise Complaint"
+        >
+          <Icon name="plus" size={17} />
+          {!collapsed && <span>Raise Complaint</span>}
+        </NavLink>
         {items.map((item) => (
           <NavLink
             key={item.to}
