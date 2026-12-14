@@ -25,7 +25,7 @@ export function LoginPage() {
   return (
     <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg)' }}>
       <form onSubmit={handleSubmit} className="card card-pad" style={{ width: '100%', maxWidth: 360, borderColor: 'rgba(18, 184, 134, 0.35)' }}>
-        <img className="login-logo" src="/roadgrid-login-logo-02.png" alt="Roadgrid logo" />
+        <img className="login-logo" src="/roadgrid-login-logo.png" alt="Roadgrid logo" />
         <h3 style={{ marginTop: 0, textAlign: 'center' }}>ROADGRID CRM</h3>
 
         <div className="field" style={{ marginBottom: 12 }}>
