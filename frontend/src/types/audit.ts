@@ -1,6 +1,6 @@
 import type { UserRole } from '@/services/authService';
 
-export type AuditEntity = 'customer' | 'charger' | 'ticket' | 'user';
+export type AuditEntity = 'customer' | 'charger' | 'ticket' | 'user' | 'warranty_transaction';
 
 export type AuditAction =
   | 'create'

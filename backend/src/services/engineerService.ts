@@ -47,7 +47,7 @@ export interface CreateEngineerInput {
   name: string;
   empId: string;
   location: string;
-  specialization: Engineer['specialization'];
+  specialization?: Engineer['specialization'];
   status?: Engineer['status'];
   phone: string;
 }
@@ -72,7 +72,7 @@ export async function createEngineer(input: CreateEngineerInput): Promise<Engine
   await pool.query(
     `INSERT INTO engineers (id, name, emp_id, location, specialization, status, phone)
      VALUES ($1,$2,$3,$4,$5,COALESCE($6::engineer_availability,'Available'),$7)`,
-    [id, input.name, input.empId, input.location, input.specialization, input.status ?? null, input.phone],
+    [id, input.name, input.empId, input.location, input.specialization ?? null, input.status ?? null, input.phone],
   );
   return getEngineerById(id);
 }

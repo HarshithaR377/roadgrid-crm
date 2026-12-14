@@ -1,4 +1,5 @@
 import type { Customer } from '@/types/customer';
+import type { CustomerType } from '@/types/common';
 import type { ListParams, Paged } from '@/types/common';
 import { del, get, post, put } from './apiClient';
 import { listParamsQuery, toQueryString } from './listParams';
@@ -26,10 +27,26 @@ export async function searchCustomers(query: string): Promise<Customer[]> {
 
 export interface CreateCustomerInput {
   name: string;
+  /** Optional for Individual customers. */
   company: string;
   phone: string;
   email: string;
   location: string;
+  customerType?: CustomerType;
+  vehicleMake?: string;
+  vehicleModel?: string;
+}
+
+export interface DuplicateCustomer {
+  id: string;
+  name: string;
+  field: 'phone' | 'email';
+}
+
+/** An existing customer with the same phone number (any format) or email, if there is one. */
+export async function findDuplicateCustomer(input: { phone?: string; email?: string; exceptId?: string }): Promise<DuplicateCustomer | null> {
+  const res = await get<{ duplicate: DuplicateCustomer | null }>(`/customers/check-duplicate${toQueryString(input)}`);
+  return res.duplicate;
 }
 
 export async function createCustomer(input: CreateCustomerInput): Promise<Customer> {

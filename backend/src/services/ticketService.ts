@@ -8,7 +8,7 @@ import { queueTicketNotification, sendCustomerUpdateEmail } from '../notificatio
 import { paged, type ListQuery, type Paged } from '../utils/listQuery';
 import type {
   Ticket, CreateTicketInput, UpdateTicketInput, TicketStatus, Priority,
-  EscalationLevel, TroubleshootResult,
+  EscalationLevel, TroubleshootResult, ServiceReport, AttachmentPurpose,
 } from '../types';
 
 export interface TicketFilters {
@@ -21,13 +21,22 @@ export interface TicketFilters {
   chargerId?: string;
   /** SLA state, already validated against SLA_FILTERS by the controller. */
   sla?: SlaFilter;
+  /** Several priorities at once (e.g. High + Critical); overrides `priority`. */
+  priorities?: Priority[];
+  /** open = not Resolved. */
+  open?: boolean;
+  /** true = has an engineer and is not Resolved. */
+  assigned?: boolean;
+  /** Raised today (server's calendar day, the same day the dashboard counts). */
+  createdToday?: boolean;
 }
 
 async function assembleTicket(id: string): Promise<Ticket> {
-  const [ticketRes, attRes, tsRes, commentRes, commRes, timelineRes] = await Promise.all([
+  const [ticketRes, attRes, tsRes, commentRes, commRes, timelineRes, reportRes] = await Promise.all([
     pool.query(`SELECT * FROM tickets WHERE id = $1`, [id]),
     pool.query(
       `SELECT a.id::text AS id, a.name, a.type, a.mime_type, a.size_bytes, a.created_at,
+              a.purpose, a.latitude, a.longitude, a.gps_accuracy_m,
               a.stored_name IS NOT NULL AS downloadable, u.name AS uploaded_by_name
        FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by
        WHERE a.ticket_id = $1 ORDER BY a.id`,
@@ -37,6 +46,7 @@ async function assembleTicket(id: string): Promise<Ticket> {
     pool.query(`SELECT author, text, created_at FROM ticket_comments WHERE ticket_id = $1 ORDER BY created_at`, [id]),
     pool.query(`SELECT channel, message, created_at FROM ticket_communications WHERE ticket_id = $1 ORDER BY created_at`, [id]),
     pool.query(`SELECT actor, text, created_at FROM ticket_activities WHERE ticket_id = $1 ORDER BY created_at`, [id]),
+    pool.query(`SELECT * FROM ticket_service_reports WHERE ticket_id = $1`, [id]),
   ]);
 
   const row = ticketRes.rows[0];
@@ -67,6 +77,10 @@ async function assembleTicket(id: string): Promise<Ticket> {
       uploadedBy: a.uploaded_by_name,
       createdAt: new Date(a.created_at).toISOString(),
       downloadable: a.downloadable,
+      purpose: a.purpose,
+      latitude: a.latitude,
+      longitude: a.longitude,
+      gpsAccuracyM: a.gps_accuracy_m,
     })),
     troubleshooting: tsRes.rows,
     comments: commentRes.rows.map((c) => ({ time: new Date(c.created_at).toISOString(), author: c.author, text: c.text })),
@@ -83,8 +97,119 @@ async function assembleTicket(id: string): Promise<Ticket> {
     rootCause: row.root_cause,
     actionTaken: row.action_taken,
     timeline: timelineRes.rows.map((t) => ({ time: new Date(t.created_at).toISOString(), actor: t.actor, text: t.text })),
+    serviceReport: buildServiceReport(reportRes.rows[0], attRes.rows, !!row.assigned_engineer_id),
   };
   return ticket;
+}
+
+// ===================== Field service report (ticket closure) =====================
+
+const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+
+/** Readings the engineer must record, with the label shown when one is missing. */
+const REQUIRED_READINGS: [keyof ServiceReport, string][] = [
+  ['neVoltage', 'NE voltage'],
+  ['npVoltage', 'NP voltage'],
+  ['inputVoltage', 'Input voltage'],
+  ['outputVoltage', 'Output voltage'],
+  ['outputCurrent', 'Output current'],
+  ['outputPowerKw', 'Output power (kW)'],
+  ['earthResistance', 'Earth resistance'],
+];
+
+/** Photos the engineer must upload, with the label shown when one is missing. */
+const REQUIRED_PHOTOS: [AttachmentPurpose, string][] = [
+  ['selfie', 'Selfie with the charger (with GPS location)'],
+  ['frs', 'FRS report photo'],
+  ['working', 'Photo of the charger installed and working'],
+];
+
+function buildServiceReport(r: any, attachments: any[], hasEngineer: boolean): ServiceReport {
+  const report: ServiceReport = {
+    neVoltage: num(r?.ne_voltage),
+    npVoltage: num(r?.np_voltage),
+    inputVoltage: num(r?.input_voltage),
+    outputVoltage: num(r?.output_voltage),
+    outputCurrent: num(r?.output_current),
+    outputPowerKw: num(r?.output_power_kw),
+    earthResistance: num(r?.earth_resistance),
+    temperatureC: num(r?.temperature_c),
+    otherReadings: r?.other_readings ?? '',
+    updatedBy: r?.updated_by ?? '',
+    updatedAt: r?.updated_at ? new Date(r.updated_at).toISOString() : null,
+    missing: [],
+    required: hasEngineer,
+  };
+  for (const [key, label] of REQUIRED_READINGS) if (report[key] === null) report.missing.push(label);
+  for (const [purpose, label] of REQUIRED_PHOTOS) {
+    const ok = attachments.some(
+      (a) => a.purpose === purpose && a.downloadable && (purpose !== 'selfie' || (a.latitude != null && a.longitude != null)),
+    );
+    if (!ok) report.missing.push(label);
+  }
+  return report;
+}
+
+/**
+ * A ticket with an engineer can only be resolved once the engineer's field service report is complete:
+ * the readings above plus the selfie (with GPS), the FRS report photo and an installed-and-working photo.
+ * Tickets nobody was sent to (no engineer) can be resolved without one.
+ */
+async function assertCanResolve(client: import('pg').PoolClient, ticketId: string) {
+  const [t, r, a] = await Promise.all([
+    client.query(`SELECT assigned_engineer_id FROM tickets WHERE id = $1`, [ticketId]),
+    client.query(`SELECT * FROM ticket_service_reports WHERE ticket_id = $1`, [ticketId]),
+    client.query(
+      `SELECT purpose, latitude, longitude, stored_name IS NOT NULL AS downloadable FROM attachments WHERE ticket_id = $1 AND purpose IS NOT NULL`,
+      [ticketId],
+    ),
+  ]);
+  if (!t.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
+  const report = buildServiceReport(r.rows[0], a.rows, !!t.rows[0].assigned_engineer_id);
+  if (report.required && report.missing.length) {
+    throw new ApiError(
+      `The ticket can't be closed until the engineer's field service report is complete. Missing: ${report.missing.join(', ')}.`,
+      409,
+      { missing: report.missing },
+    );
+  }
+}
+
+export interface ServiceReportInput {
+  neVoltage?: number | null;
+  npVoltage?: number | null;
+  inputVoltage?: number | null;
+  outputVoltage?: number | null;
+  outputCurrent?: number | null;
+  outputPowerKw?: number | null;
+  earthResistance?: number | null;
+  temperatureC?: number | null;
+  otherReadings?: string;
+}
+
+export async function saveServiceReport(ticketId: string, input: ServiceReportInput, actor: string): Promise<Ticket> {
+  await withTransaction(async (client) => {
+    const t = await client.query(`SELECT status FROM tickets WHERE id = $1 FOR UPDATE`, [ticketId]);
+    if (!t.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
+    if (t.rows[0].status === 'Resolved') throw ApiError.conflict('This ticket is resolved; its service report can no longer be changed');
+    const cols: [keyof ServiceReportInput, string][] = [
+      ['neVoltage', 'ne_voltage'], ['npVoltage', 'np_voltage'], ['inputVoltage', 'input_voltage'],
+      ['outputVoltage', 'output_voltage'], ['outputCurrent', 'output_current'], ['outputPowerKw', 'output_power_kw'],
+      ['earthResistance', 'earth_resistance'], ['temperatureC', 'temperature_c'], ['otherReadings', 'other_readings'],
+    ];
+    await client.query(`INSERT INTO ticket_service_reports (ticket_id) VALUES ($1) ON CONFLICT (ticket_id) DO NOTHING`, [ticketId]);
+    const sets: string[] = [];
+    const values: any[] = [];
+    for (const [key, col] of cols) {
+      if (input[key] !== undefined) { values.push(input[key]); sets.push(`${col} = $${values.length}`); }
+    }
+    values.push(actor);
+    sets.push(`updated_by = $${values.length}`, 'updated_at = now()');
+    values.push(ticketId);
+    await client.query(`UPDATE ticket_service_reports SET ${sets.join(', ')} WHERE ticket_id = $${values.length}`, values);
+    await pushTimeline(client, ticketId, 'Field service readings recorded.', actor);
+  });
+  return assembleTicket(ticketId);
 }
 
 async function pushTimeline(client: import('pg').PoolClient, ticketId: string, text: string, actor = 'CS Agent') {
@@ -114,15 +239,39 @@ export function ticketWhere(filters: TicketFilters): { where: string; values: an
   if (filters.customerId) { values.push(filters.customerId); clauses.push(`t.customer_id = $${values.length}`); }
   if (filters.chargerId) { values.push(filters.chargerId); clauses.push(`t.charger_id = $${values.length}`); }
   if (filters.status && filters.status !== 'All') { values.push(filters.status); clauses.push(`t.status = $${values.length}`); }
-  if (filters.priority && filters.priority !== 'All') { values.push(filters.priority); clauses.push(`t.priority = $${values.length}`); }
+  if (filters.priorities?.length) { values.push(filters.priorities); clauses.push(`t.priority = ANY($${values.length}::priority[])`); }
+  else if (filters.priority && filters.priority !== 'All') { values.push(filters.priority); clauses.push(`t.priority = $${values.length}`); }
+  if (filters.open) clauses.push(`t.status <> 'Resolved'`);
+  if (filters.assigned) clauses.push(`t.assigned_engineer_id IS NOT NULL AND t.status <> 'Resolved'`);
+  if (filters.createdToday) {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    values.push(start.toISOString(), end.toISOString());
+    clauses.push(`t.created_date >= $${values.length - 1} AND t.created_date < $${values.length}`);
+  }
   if (filters.category && filters.category !== 'All') { values.push(filters.category); clauses.push(`t.category = $${values.length}`); }
   if (filters.engineerId && filters.engineerId !== 'All') { values.push(filters.engineerId); clauses.push(`t.assigned_engineer_id = $${values.length}`); }
   // Fixed SQL fragments chosen by a whitelisted key — user input never reaches the SQL text.
   if (filters.sla) clauses.push(SLA_SQL[filters.sla]);
-  if (filters.query) {
-    values.push(`%${filters.query}%`);
+  // Every word must match somewhere (ticket id, charger, customer, phone, category, description, engineer);
+  // a phone number matches with or without spaces and +91.
+  const words = (filters.query ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 8);
+  for (const word of words) {
+    values.push(`%${word}%`);
     const i = values.length;
-    clauses.push(`(t.id ILIKE $${i} OR COALESCE(t.charger_id,'') ILIKE $${i} OR c.name ILIKE $${i} OR c.phone ILIKE $${i})`);
+    const digits = word.replace(/\D/g, '');
+    let phoneDigits = '';
+    if (digits.length >= 4 && digits.length === word.replace(/[\s+\-()]/g, '').length) {
+      values.push(`%${digits.slice(-10)}%`);
+      phoneDigits = ` OR regexp_replace(c.phone, '\\D', '', 'g') LIKE $${values.length}`;
+    }
+    clauses.push(
+      `(t.id ILIKE $${i} OR COALESCE(t.charger_id,'') ILIKE $${i} OR c.name ILIKE $${i} OR c.company ILIKE $${i} OR c.phone ILIKE $${i}` +
+        ` OR t.category::text ILIKE $${i} OR t.description ILIKE $${i}` +
+        ` OR EXISTS (SELECT 1 FROM engineers e WHERE e.id = t.assigned_engineer_id AND e.name ILIKE $${i})${phoneDigits})`,
+    );
   }
 
   return { where: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', values };
@@ -204,6 +353,7 @@ export async function updateTicket(id: string, patch: UpdateTicketInput, actor =
     const detailsEdited = ['description', 'category', 'subCategory', 'source'].some((k) => (patch as any)[k] !== undefined);
     await withTransaction(async (client) => {
       const before = await client.query(`SELECT status FROM tickets WHERE id = $1 FOR UPDATE`, [id]);
+      if (patch.status === 'Resolved' && before.rows[0]?.status !== 'Resolved') await assertCanResolve(client, id);
       await client.query(`UPDATE tickets SET ${sets.join(', ')} WHERE id = $${values.length}`, values);
       if (detailsEdited) await pushTimeline(client, id, 'Ticket details edited.', actor);
       becameResolved = patch.status === 'Resolved' && before.rows[0]?.status !== 'Resolved';
@@ -236,6 +386,7 @@ export async function changeTicketStatus(id: string, status: TicketStatus): Prom
   const previous = await withTransaction(async (client) => {
     const before = await client.query(`SELECT status FROM tickets WHERE id = $1 FOR UPDATE`, [id]);
     if (!before.rows[0]) throw ApiError.notFound(`Ticket ${id} not found`);
+    if (status === 'Resolved' && before.rows[0].status !== 'Resolved') await assertCanResolve(client, id);
     await client.query(`UPDATE tickets SET status = $1 WHERE id = $2`, [status, id]);
     await pushTimeline(client, id, `Status changed to ${status}.`);
     if (status === 'Resolved' && before.rows[0].status !== 'Resolved') await logAutoEmail(client, id, resolvedMessage(id));
@@ -295,6 +446,7 @@ export async function uploadAttachment(
   ticketId: string,
   upload: ValidatedUpload,
   uploader: { id: string; name: string },
+  evidence: { purpose?: AttachmentPurpose; latitude?: number; longitude?: number; accuracyM?: number } = {},
 ): Promise<Ticket> {
   const exists = await pool.query(`SELECT id FROM tickets WHERE id = $1`, [ticketId]);
   if (!exists.rows[0]) throw ApiError.notFound(`Ticket ${ticketId} not found`);
@@ -303,11 +455,16 @@ export async function uploadAttachment(
   try {
     await withTransaction(async (client) => {
       await client.query(
-        `INSERT INTO attachments (ticket_id, name, type, stored_name, mime_type, size_bytes, uploaded_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [ticketId, upload.originalName, upload.attachmentType, storedName, upload.mimeType, upload.sizeBytes, uploader.id],
+        `INSERT INTO attachments (ticket_id, name, type, stored_name, mime_type, size_bytes, uploaded_by, purpose, latitude, longitude, gps_accuracy_m)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [
+          ticketId, upload.originalName, upload.attachmentType, storedName, upload.mimeType, upload.sizeBytes, uploader.id,
+          evidence.purpose ?? null, evidence.latitude ?? null, evidence.longitude ?? null, evidence.accuracyM ?? null,
+        ],
       );
-      await pushTimeline(client, ticketId, `Attachment uploaded: ${upload.originalName}.`, uploader.name);
+      const label = evidence.purpose ? EVIDENCE_LABEL[evidence.purpose] : 'Attachment';
+      const where = evidence.latitude != null ? ` (GPS ${evidence.latitude.toFixed(5)}, ${evidence.longitude!.toFixed(5)})` : '';
+      await pushTimeline(client, ticketId, `${label} uploaded: ${upload.originalName}${where}.`, uploader.name);
     });
   } catch (err) {
     await fileStorage.delete(storedName).catch(() => undefined);
@@ -315,6 +472,12 @@ export async function uploadAttachment(
   }
   return assembleTicket(ticketId);
 }
+
+const EVIDENCE_LABEL: Record<AttachmentPurpose, string> = {
+  selfie: 'Engineer selfie with charger',
+  frs: 'FRS report photo',
+  working: 'Installed-and-working photo',
+};
 
 export interface StoredAttachment {
   id: string;
@@ -396,6 +559,7 @@ export async function escalateTicket(
 export async function resolveTicket(ticketId: string): Promise<Ticket> {
   const wasResolved = await withTransaction(async (client) => {
     const before = await client.query(`SELECT status FROM tickets WHERE id = $1 FOR UPDATE`, [ticketId]);
+    if (before.rows[0] && before.rows[0].status !== 'Resolved') await assertCanResolve(client, ticketId);
     const t = await client.query(
       `UPDATE tickets SET status = 'Resolved' WHERE id = $1 RETURNING assigned_engineer_id, root_cause, action_taken`,
       [ticketId],

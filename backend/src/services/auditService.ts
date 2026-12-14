@@ -14,7 +14,7 @@ import { paged, type ListQuery, type Paged } from '../utils/listQuery';
  * error is logged and the user's request still succeeds (their change is already saved).
  */
 
-export const AUDIT_ENTITIES = ['customer', 'charger', 'ticket', 'user'] as const;
+export const AUDIT_ENTITIES = ['customer', 'charger', 'ticket', 'user', 'warranty_transaction'] as const;
 export type AuditEntity = (typeof AUDIT_ENTITIES)[number];
 
 export type AuditAction =
@@ -43,6 +43,7 @@ const TABLES: Record<AuditEntity, string> = {
   charger: 'chargers',
   ticket: 'tickets',
   user: 'users',
+  warranty_transaction: 'warranty_transactions',
 };
 
 /** Columns that are never written to the audit log (secrets) or that change on every write (noise). */

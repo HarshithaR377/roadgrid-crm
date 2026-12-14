@@ -448,7 +448,8 @@ router.post(
             phone: d.phone,
             email: d.email && /^\S+@\S+\.\S+$/.test(d.email) ? d.email : '',
             location: d.locationShort ?? d.location?.slice(0, 120) ?? 'Not provided',
-          }),
+            customerType: d.company && d.company !== name ? 'Corporate' : 'Individual',
+          }, { checkDuplicates: false }), // matched on phone above; a chatbot complaint is never refused
       );
       customer = { id: created.id, name: created.name };
       customerCreated = true;

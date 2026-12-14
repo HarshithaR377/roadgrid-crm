@@ -74,21 +74,32 @@ export function DashboardPage() {
       <div className="grid" style={{ gridTemplateColumns: '1fr 1.3fr', alignItems: 'stretch' }}>
         <div className="card card-pad">
           <div className="panel-title">Ticket Status</div>
-          <DonutChart data={statusDist} />
+          <DonutChart data={statusDist} onSelect={(s) => navigate(`/tickets?status=${encodeURIComponent(s.label)}`)} />
+          <div className="cell-sub" style={{ marginTop: 8 }}>Click a status to see its tickets.</div>
         </div>
         <div className="card card-pad">
           <div className="panel-title">Tickets Over Time (last 14 days)</div>
           <LineSpark data={trend} />
+          <div className="cell-sub" style={{ marginTop: 8 }}>
+            <span className="cell-link" onClick={() => navigate('/tickets?created=today')}>
+              See today’s tickets
+            </span>
+          </div>
         </div>
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', marginTop: 14, alignItems: 'stretch' }}>
         <div className="card card-pad">
           <div className="panel-title">Complaints by Category</div>
-          <HBarList data={catDist} />
+          <HBarList data={catDist} onSelect={(s) => navigate(`/tickets?category=${encodeURIComponent(s.label)}`)} />
         </div>
         <div className="card card-pad">
-          <div className="panel-title">Recent Tickets</div>
+          <div className="panel-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            Recent Tickets
+            <button className="btn btn-ghost btn-sm" onClick={() => navigate('/tickets')}>
+              View all
+            </button>
+          </div>
           <table className="data-table">
             <tbody>
               {recentTickets.map((t) => {

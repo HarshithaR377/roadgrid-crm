@@ -14,7 +14,7 @@ export interface EngineerInput {
   name: string;
   empId: string;
   location: string;
-  specialization: EngineerSpecialization;
+  specialization: EngineerSpecialization | null;
   status?: EngineerAvailability;
   phone: string;
 }

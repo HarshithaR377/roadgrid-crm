@@ -12,10 +12,11 @@ import { WarrantyPill } from '@/components/tickets/WarrantyPill';
 import { SlaBox } from '@/components/tickets/SlaBox';
 import { TicketTimeline } from '@/components/tickets/TicketTimeline';
 import { TroubleshootingPanel } from '@/components/tickets/TroubleshootingPanel';
+import { FieldServiceReportPanel } from '@/components/tickets/FieldServiceReportPanel';
 import { CommunicationPanel } from '@/components/tickets/CommunicationPanel';
 import { NotificationLogPanel } from '@/components/tickets/NotificationLogPanel';
-import type { Ticket } from '@/types/ticket';
-import type { EscalationLevel, Priority, TicketStatus, TroubleshootResult } from '@/types/common';
+import type { ServiceReportInput, Ticket } from '@/types/ticket';
+import type { AttachmentPurpose, EscalationLevel, Priority, TicketStatus, TroubleshootResult } from '@/types/common';
 import { ESCALATION_LEVELS, PRIORITIES, TICKET_STATUSES } from '@/types/common';
 import { fmtDateTime } from '@/utils/date';
 import { priorityTone, slaBadgeTone, slaStatus, statusTone } from '@/utils/ticketHelpers';
@@ -32,13 +33,14 @@ import {
   deleteTicket,
   updateTroubleshootingStep,
   uploadAttachment,
+  saveServiceReport,
 } from '@/services/ticketService';
 import { UPLOAD_ACCEPT, UPLOAD_ROLES, fmtBytes, validateUploadFile } from '@/utils/attachments';
 import { canEditTicketDetails, canSendCustomerUpdates, errorMessage as errorText, isAdmin } from '@/utils/permissions';
 import { EditTicketModal } from '@/components/tickets/EditTicketModal';
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal';
 
-type TabKey = 'history' | 'troubleshooting' | 'communication' | 'notifications';
+type TabKey = 'history' | 'fieldReport' | 'troubleshooting' | 'communication' | 'notifications';
 type ModalKey = 'assign' | 'priority' | 'status' | 'comment' | 'attach' | 'escalate' | 'resolve' | 'edit' | 'delete' | null;
 
 interface ActionDef {
@@ -122,11 +124,19 @@ export function TicketDetailPage() {
 
   async function doChangeStatus() {
     if (!statusPick || !ticket) return;
-    const updated = await changeTicketStatus(ticket.id, statusPick);
-    await afterMutation(updated);
-    setModal(null);
-    setStatusPick('');
-    pushToast(`Status updated to ${statusPick}`);
+    try {
+      const updated = await changeTicketStatus(ticket.id, statusPick);
+      await afterMutation(updated);
+      setModal(null);
+      setStatusPick('');
+      pushToast(`Status updated to ${statusPick}`);
+    } catch (err) {
+      pushToast(errorText(err, 'Could not change the status'), 'error');
+      if (statusPick === 'Resolved') {
+        setModal(null);
+        setTab('fieldReport');
+      }
+    }
   }
 
   async function doAddComment() {
@@ -193,10 +203,39 @@ export function TicketDetailPage() {
 
   async function doMarkResolved() {
     if (!ticket) return;
-    const updated = await resolveTicket(ticket.id);
+    try {
+      const updated = await resolveTicket(ticket.id);
+      await afterMutation(updated);
+      setModal(null);
+      pushToast(`${ticket.id} marked as Resolved`);
+    } catch (err) {
+      pushToast(errorText(err, 'Could not resolve the ticket'), 'error');
+    }
+  }
+
+  async function doSaveReadings(r: ServiceReportInput): Promise<boolean> {
+    if (!ticket) return false;
+    try {
+      const updated = await saveServiceReport(ticket.id, r);
+      await afterMutation(updated);
+      pushToast('Readings saved');
+      return true;
+    } catch (err) {
+      pushToast(errorText(err, 'Could not save the readings'), 'error');
+      return false;
+    }
+  }
+
+  async function doUploadEvidence(
+    file: File,
+    purpose: AttachmentPurpose,
+    pos?: { latitude: number; longitude: number; accuracyM: number },
+  ): Promise<boolean> {
+    if (!ticket) return false;
+    const updated = await uploadAttachment(ticket.id, file, undefined, { purpose, ...pos });
     await afterMutation(updated);
-    setModal(null);
-    pushToast(`${ticket.id} marked as Resolved`);
+    pushToast(`Uploaded ${file.name}`);
+    return true;
   }
 
   async function updateTroubleshootStep(i: number, result: TroubleshootResult) {
@@ -238,6 +277,7 @@ export function TicketDetailPage() {
     { key: 'delete', label: 'Delete Ticket', icon: 'alert', hidden: !isAdmin(user?.role) },
   ];
   const ACTIONS = ALL_ACTIONS.filter((a) => !a.hidden);
+  const reportPending = ticket.status !== 'Resolved' && ticket.serviceReport.required && ticket.serviceReport.missing.length > 0;
 
   return (
     <div>
@@ -326,12 +366,21 @@ export function TicketDetailPage() {
         )}
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: '1fr 300px', alignItems: 'start' }}>
+      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) 300px', alignItems: 'start' }}>
         <div>
           <div className="tabs">
-            {(['history', 'troubleshooting', 'communication', 'notifications'] as TabKey[]).map((t) => (
+            {(['history', 'fieldReport', 'troubleshooting', 'communication', 'notifications'] as TabKey[]).map((t) => (
               <div key={t} className={'tab' + (tab === t ? ' active' : '')} onClick={() => setTab(t)}>
-                {{ history: 'Timeline', troubleshooting: 'Troubleshooting', communication: 'Communication', notifications: 'Notifications' }[t]}
+                {
+                  {
+                    history: 'Timeline',
+                    fieldReport: 'Field Report',
+                    troubleshooting: 'Troubleshooting',
+                    communication: 'Communication',
+                    notifications: 'Notifications',
+                  }[t]
+                }
+                {t === 'fieldReport' && reportPending && <span className="tab-dot" title="Needed before the ticket can be closed" />}
               </div>
             ))}
           </div>
@@ -341,6 +390,17 @@ export function TicketDetailPage() {
               <div className="panel-title">Ticket Activity Timeline</div>
               <TicketTimeline events={ticket.timeline} comments={ticket.comments} />
             </div>
+          )}
+
+          {tab === 'fieldReport' && (
+            <FieldServiceReportPanel
+              key={ticket.serviceReport.updatedAt ?? 'new'}
+              ticket={ticket}
+              canEdit={canUpload}
+              onSaveReadings={doSaveReadings}
+              onUploadEvidence={doUploadEvidence}
+              onDownload={(a) => a.id && doDownloadAttachment(a.id, a.name)}
+            />
           )}
 
           {tab === 'troubleshooting' && (
@@ -396,7 +456,7 @@ export function TicketDetailPage() {
               <Avatar name={e.name} />
               <div style={{ flex: 1 }}>
                 <div className="lbl">
-                  {e.name} <span className="cell-sub">({e.specialization})</span>
+                  {e.name}{e.specialization && <span className="cell-sub"> ({e.specialization})</span>}
                 </div>
                 <div className="cell-sub">
                   {e.location} · {e.openTicketsCount} open tickets
@@ -527,7 +587,20 @@ export function TicketDetailPage() {
       )}
 
       {modal === 'resolve' && (
-        <ActionModal title="Mark Ticket Resolved" onClose={() => setModal(null)} onConfirm={doMarkResolved} confirmLabel="Mark Resolved">
+        <ActionModal
+          title="Mark Ticket Resolved"
+          onClose={() => setModal(null)}
+          onConfirm={reportPending ? () => { setModal(null); setTab('fieldReport'); } : doMarkResolved}
+          confirmLabel={reportPending ? 'Open Field Report' : 'Mark Resolved'}
+        >
+          {reportPending && (
+            <div className="closure-missing" style={{ marginBottom: 12 }}>
+              <Icon name="alert" size={14} />
+              <div>
+                <b>This ticket can’t be closed yet.</b> The engineer still has to record: {ticket.serviceReport.missing.join(', ')}.
+              </div>
+            </div>
+          )}
           <div className="cell-sub" style={{ marginBottom: 10 }}>
             This will move {ticket.id} to <b>Resolved</b> and email the customer automatically. Make sure diagnosis and action taken are recorded under
             Troubleshooting.

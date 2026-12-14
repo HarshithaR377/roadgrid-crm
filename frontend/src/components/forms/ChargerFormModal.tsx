@@ -9,12 +9,33 @@ import { CHARGER_MODELS } from '@/data/constants';
 import { errorMessage } from '@/utils/permissions';
 import { FormField } from './FormField';
 import { hasErrors, required, toDateInput, type FieldErrors } from './formUtils';
+import { WarrantyFields } from './WarrantyFields';
+import {
+  SERIAL_EXAMPLE,
+  SERIAL_LENGTH,
+  newWarrantyValue,
+  normalizeSerial,
+  serialProblem,
+  todayYmd,
+  warrantyPayload,
+  warrantyProblems,
+  type WarrantyFormValue,
+} from '@/utils/chargerRules';
 
 type Field =
   | 'id' | 'customerId' | 'model' | 'type' | 'power' | 'firmware' | 'status'
-  | 'installDate' | 'warrantyStart' | 'warrantyEnd' | 'lastMaintenance' | 'location' | 'address';
+  | 'installDate' | 'lastMaintenance' | 'location' | 'address';
 
-const SERIAL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{2,59}$/;
+/** The warranty terms of an existing charger, as the form edits them. */
+export function warrantyValueOf(charger: Charger): WarrantyFormValue {
+  return {
+    basis: charger.warrantyBasis ?? 'installation',
+    invoiceDate: toDateInput(charger.invoiceDate),
+    years: charger.warrantyYears ? String(charger.warrantyYears) : '',
+    customStart: toDateInput(charger.warrantyStart),
+    customEnd: toDateInput(charger.warrantyEnd),
+  };
+}
 
 interface ChargerFormModalProps {
   /** Omit to register a new charger. */
@@ -25,17 +46,10 @@ interface ChargerFormModalProps {
   onSaved?: (charger: Charger) => void;
 }
 
-function addYears(date: string, years: number): string {
-  const d = new Date(date);
-  if (Number.isNaN(d.getTime())) return '';
-  d.setFullYear(d.getFullYear() + years);
-  return d.toISOString().slice(0, 10);
-}
-
 export function ChargerFormModal({ charger, defaultCustomerId, onClose, onSaved }: ChargerFormModalProps) {
   const { customers, refreshAll, getCustomerById } = useCrmData();
   const { pushToast } = useToast();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayYmd();
   const initialCustomer = charger?.customerId ?? defaultCustomerId ?? '';
 
   const [form, setForm] = useState<Record<Field, string>>({
@@ -47,13 +61,13 @@ export function ChargerFormModal({ charger, defaultCustomerId, onClose, onSaved 
     firmware: charger?.firmware ?? '',
     status: charger?.status ?? 'Online',
     installDate: toDateInput(charger?.installDate) || today,
-    warrantyStart: toDateInput(charger?.warrantyStart) || today,
-    warrantyEnd: toDateInput(charger?.warrantyEnd) || addYears(today, 2),
     lastMaintenance: toDateInput(charger?.lastMaintenance),
     location: charger?.location ?? getCustomerById(initialCustomer)?.location ?? IndianLocations[0],
     address: charger?.address ?? '',
   });
+  const [warranty, setWarranty] = useState<WarrantyFormValue>(charger ? warrantyValueOf(charger) : newWarrantyValue());
   const [errors, setErrors] = useState<FieldErrors<Field>>({});
+  const [warrantyErrors, setWarrantyErrors] = useState<{ invoiceDate?: string; dates?: string }>({});
   const [saving, setSaving] = useState(false);
 
   const update = (key: Field, value: string) => setForm((f) => ({ ...f, [key]: value }));
@@ -73,20 +87,17 @@ export function ChargerFormModal({ charger, defaultCustomerId, onClose, onSaved 
 
   function validate(): boolean {
     const next: FieldErrors<Field> = {
-      id: charger ? undefined : required(form.id, 'Serial number') ?? (SERIAL_RE.test(form.id.trim()) ? undefined : '3–60 characters: letters, digits, . _ -'),
+      id: charger ? undefined : serialProblem(form.id),
       customerId: required(form.customerId, 'Customer'),
       model: required(form.model, 'Model'),
       power: required(form.power, 'Power rating'),
-      firmware: required(form.firmware, 'Firmware'),
       installDate: required(form.installDate, 'Installation date'),
-      warrantyStart: required(form.warrantyStart, 'Warranty start'),
-      warrantyEnd:
-        required(form.warrantyEnd, 'Warranty end') ??
-        (form.warrantyEnd < form.warrantyStart ? 'Must be on or after warranty start' : undefined),
       location: required(form.location, 'Location'),
     };
+    const wErrors = warrantyProblems(warranty, form.installDate);
     setErrors(next);
-    return !hasErrors(next);
+    setWarrantyErrors(wErrors);
+    return !hasErrors(next) && !hasErrors(wErrors);
   }
 
   async function save() {
@@ -101,13 +112,12 @@ export function ChargerFormModal({ charger, defaultCustomerId, onClose, onSaved 
         firmware: form.firmware.trim(),
         status: form.status as ChargerStatus,
         installDate: form.installDate,
-        warrantyStart: form.warrantyStart,
-        warrantyEnd: form.warrantyEnd,
+        ...warrantyPayload(warranty),
         lastMaintenance: form.lastMaintenance || null,
         location: form.location.trim(),
         address: form.address.trim(),
       };
-      const saved = charger ? await updateCharger(charger.id, payload) : await createCharger({ id: form.id.trim(), ...payload });
+      const saved = charger ? await updateCharger(charger.id, payload) : await createCharger({ id: normalizeSerial(form.id), ...payload });
       await refreshAll();
       pushToast(charger ? `Charger ${saved.id} updated` : `Charger ${saved.id} registered`);
       onSaved?.(saved);
@@ -132,15 +142,21 @@ export function ChargerFormModal({ charger, defaultCustomerId, onClose, onSaved 
       size="wide"
     >
       <div className="form-grid">
-        <FormField label="Serial Number" required error={errors.id} hint={charger ? "Serial numbers can't be changed" : undefined}>
+        <FormField
+          label="Serial Number"
+          required
+          error={errors.id}
+          hint={charger ? "Serial numbers can't be changed" : `${normalizeSerial(form.id).length}/${SERIAL_LENGTH} letters and digits`}
+        >
           <input
             className="text-input"
             value={form.id}
-            onChange={set('id')}
+            onChange={(e) => update('id', charger ? e.target.value : normalizeSerial(e.target.value))}
             disabled={!!charger}
-            placeholder="RG-DC-120-10010"
-            maxLength={60}
+            placeholder={SERIAL_EXAMPLE}
+            maxLength={charger ? 60 : SERIAL_LENGTH}
             autoFocus={!charger}
+            style={{ fontFamily: 'monospace', letterSpacing: 0.5 }}
           />
         </FormField>
         <FormField label="Customer" required error={errors.customerId}>
@@ -170,7 +186,7 @@ export function ChargerFormModal({ charger, defaultCustomerId, onClose, onSaved 
         <FormField label="Power Rating" required error={errors.power}>
           <input className="text-input" value={form.power} onChange={set('power')} placeholder="60 kW" maxLength={40} />
         </FormField>
-        <FormField label="Firmware Version" required error={errors.firmware}>
+        <FormField label="Firmware Version" hint="Optional" error={errors.firmware}>
           <input className="text-input" value={form.firmware} onChange={set('firmware')} placeholder="v4.2.1" maxLength={40} />
         </FormField>
         <FormField label="Status" required hint={form.status === 'Replaced' ? 'A replaced charger keeps this status' : undefined}>
@@ -188,12 +204,13 @@ export function ChargerFormModal({ charger, defaultCustomerId, onClose, onSaved 
         <FormField label="Last Maintenance" hint="Optional">
           <input className="text-input" type="date" value={form.lastMaintenance} onChange={set('lastMaintenance')} />
         </FormField>
-        <FormField label="Warranty Start" required error={errors.warrantyStart}>
-          <input className="text-input" type="date" value={form.warrantyStart} onChange={set('warrantyStart')} />
-        </FormField>
-        <FormField label="Warranty End" required error={errors.warrantyEnd}>
-          <input className="text-input" type="date" value={form.warrantyEnd} min={form.warrantyStart} onChange={set('warrantyEnd')} />
-        </FormField>
+        <WarrantyFields
+          value={warranty}
+          onChange={setWarranty}
+          installDate={form.installDate}
+          errors={warrantyErrors}
+          allowCustom={!!charger && !charger.warrantyYears}
+        />
         <FormField label="Location" required error={errors.location}>
           <select className="select-input" value={form.location} onChange={set('location')}>
             {locations.map((l) => (

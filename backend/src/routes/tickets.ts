@@ -22,6 +22,8 @@ router.post('/:id/comments', requireRole('ADMIN', 'SUPPORT_AGENT', 'ENGINEER', '
 // multipart/form-data with a single `file` field — see middleware/upload.ts for size/type rules.
 router.post('/:id/attachments', requireRole('ADMIN', 'SUPPORT_AGENT', 'ENGINEER'), ticketController.attachment);
 router.post('/:id/troubleshooting', requireRole('ADMIN', 'ENGINEER'), ticketController.troubleshootingStep);
+// Field service report readings; photos go through /attachments with a purpose.
+router.put('/:id/service-report', requireRole('ADMIN', 'SUPPORT_AGENT', 'ENGINEER'), ticketController.serviceReport);
 router.post('/:id/service-note', requireRole('ADMIN', 'ENGINEER'), ticketController.serviceNote);
 router.post('/:id/escalate', requireRole('ADMIN', 'SUPPORT_AGENT', 'ENGINEER', 'MANAGER'), ticketController.escalate);
 router.post('/:id/resolve', requireRole('ADMIN', 'ENGINEER'), ticketController.resolve);

@@ -1,5 +1,5 @@
 import type { Charger } from '@/types/charger';
-import type { ChargerStatus, ChargerType, ListParams, Paged } from '@/types/common';
+import type { ChargerStatus, ChargerType, ListParams, Paged, WarrantyBasis } from '@/types/common';
 import { del, get, post, put } from './apiClient';
 import { listParamsQuery, toQueryString } from './listParams';
 
@@ -35,9 +35,14 @@ export interface ChargerInput {
   type: ChargerType;
   power: string;
   installDate: string; // yyyy-mm-dd
-  warrantyStart: string;
-  warrantyEnd: string;
-  firmware: string;
+  /** With warrantyYears the server works the dates out; without it, give warrantyStart and warrantyEnd. */
+  invoiceDate?: string | null; // yyyy-mm-dd
+  warrantyBasis?: WarrantyBasis;
+  warrantyYears?: number | null;
+  warrantyStart?: string;
+  warrantyEnd?: string;
+  /** Optional. */
+  firmware?: string;
   status?: ChargerStatus;
   lastMaintenance?: string | null;
   customerId: string;

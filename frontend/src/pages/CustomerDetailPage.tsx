@@ -56,7 +56,8 @@ export function CustomerDetailPage() {
         <div>
           <h1>{customer.name}</h1>
           <div className="cell-sub">
-            {customer.company} · {customer.location} · {customer.id}
+            <Badge tone={customer.customerType === 'Corporate' ? 'blue' : 'grey'}>{customer.customerType}</Badge>{' '}
+            {[customer.company, customer.location, customer.id].filter(Boolean).join(' · ')}
           </div>
         </div>
         {(canEdit || canDelete) && (
@@ -128,6 +129,18 @@ export function CustomerDetailPage() {
             <div className="kv">
               <div className="k">Location</div>
               <div className="v">{customer.location}</div>
+            </div>
+            <div className="kv">
+              <div className="k">Customer Type</div>
+              <div className="v">{customer.customerType}</div>
+            </div>
+            <div className="kv">
+              <div className="k">Company</div>
+              <div className="v">{customer.company || '—'}</div>
+            </div>
+            <div className="kv">
+              <div className="k">Vehicle</div>
+              <div className="v">{[customer.vehicleMake, customer.vehicleModel].filter(Boolean).join(' ') || '—'}</div>
             </div>
             <div className="kv">
               <div className="k">Chargers Installed</div>

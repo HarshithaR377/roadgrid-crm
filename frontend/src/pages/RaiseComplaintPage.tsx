@@ -10,7 +10,28 @@ import { Icon } from '@/components/common/Icon';
 import { Badge } from '@/components/common/Badge';
 import { Avatar } from '@/components/common/Avatar';
 import { FormField } from '@/components/forms/FormField';
-import { EMAIL_RE, PHONE_RE, hasErrors, required, type FieldErrors } from '@/components/forms/formUtils';
+import { hasErrors, required, type FieldErrors } from '@/components/forms/formUtils';
+import { WarrantyFields } from '@/components/forms/WarrantyFields';
+import {
+  CustomerFields,
+  customerPayload,
+  emptyCustomer,
+  useDuplicateCustomer,
+  validateCustomerFields,
+  type CustomerField,
+  type CustomerFormValue,
+} from '@/components/forms/CustomerFields';
+import {
+  SERIAL_EXAMPLE,
+  SERIAL_LENGTH,
+  newWarrantyValue,
+  normalizeSerial,
+  serialProblem,
+  todayYmd,
+  warrantyPayload,
+  warrantyProblems,
+  type WarrantyFormValue,
+} from '@/utils/chargerRules';
 import { useCrmData } from '@/context/CrmDataContext';
 import { useToast } from '@/context/ToastContext';
 import { createCharger } from '@/services/chargerService';
@@ -34,24 +55,15 @@ import { errorMessage } from '@/utils/permissions';
  */
 
 type Mode = 'existing' | 'new';
-type ChargerField = 'id' | 'model' | 'type' | 'power' | 'firmware' | 'installDate' | 'warrantyStart' | 'warrantyEnd' | 'location' | 'address';
-type CustomerField = 'name' | 'company' | 'phone' | 'email' | 'location';
+type ChargerField = 'id' | 'model' | 'type' | 'power' | 'firmware' | 'installDate' | 'location' | 'address';
 type ComplaintField = 'category' | 'description';
 
 const STEPS = ['Charger', 'Customer', 'Complaint'] as const;
-const SERIAL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{2,59}$/;
 
 interface PendingFile {
   name: string;
   type: AttachmentType;
   file: File;
-}
-
-function addYears(date: string, years: number): string {
-  const d = new Date(date);
-  if (Number.isNaN(d.getTime())) return '';
-  d.setFullYear(d.getFullYear() + years);
-  return d.toISOString().slice(0, 10);
 }
 
 function includes(q: string, ...values: (string | null | undefined)[]) {
@@ -64,7 +76,7 @@ export function RaiseComplaintPage() {
   const [params] = useSearchParams();
   const { customers, chargers, refreshAll, getCustomerById } = useCrmData();
   const { pushToast } = useToast();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayYmd();
 
   // A charger passed in the link (e.g. "Raise complaint" on a charger) starts on step 2.
   const presetCharger = chargers.find((c) => c.id === params.get('charger')) ?? null;
@@ -82,25 +94,23 @@ export function RaiseComplaintPage() {
     power: '',
     firmware: '',
     installDate: today,
-    warrantyStart: today,
-    warrantyEnd: addYears(today, 2),
     location: IndianLocations[0],
     address: '',
   });
+  const [warranty, setWarranty] = useState<WarrantyFormValue>(newWarrantyValue());
+  const [warrantyErrors, setWarrantyErrors] = useState<{ invoiceDate?: string; dates?: string }>({});
   const [chargerErrors, setChargerErrors] = useState<FieldErrors<ChargerField | 'pick'>>({});
 
   // ---- Step 2: customer ----
   const [customerMode, setCustomerMode] = useState<Mode>('existing');
   const [customerQuery, setCustomerQuery] = useState('');
   const [customerId, setCustomerId] = useState('');
-  const [newCustomer, setNewCustomer] = useState<Record<CustomerField, string>>({
-    name: '',
-    company: '',
-    phone: '',
-    email: '',
-    location: IndianLocations[0],
-  });
+  const [newCustomer, setNewCustomer] = useState<CustomerFormValue>(emptyCustomer());
   const [customerErrors, setCustomerErrors] = useState<FieldErrors<CustomerField | 'pick'>>({});
+  const { duplicate, checking: checkingDuplicate } = useDuplicateCustomer(
+    customerMode === 'new' ? newCustomer.phone : '',
+    customerMode === 'new' ? newCustomer.email : '',
+  );
 
   // ---- Step 3: complaint ----
   const [category, setCategory] = useState<ComplaintCategory | ''>('');
@@ -144,8 +154,6 @@ export function RaiseComplaintPage() {
 
   const setCh = (key: ChargerField) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setNewCharger((f) => ({ ...f, [key]: e.target.value }));
-  const setCu = (key: CustomerField) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    setNewCustomer((f) => ({ ...f, [key]: e.target.value }));
 
   function onModelChange(value: string) {
     // Picking a standard model fills in its type and power rating.
@@ -159,22 +167,22 @@ export function RaiseComplaintPage() {
     if (chargerMode === 'existing') {
       next = { pick: chargerId ? undefined : 'Select a charger from the list, or switch to New Charger' };
     } else {
-      const serial = newCharger.id.trim();
+      const serial = normalizeSerial(newCharger.id);
       next = {
         id:
-          required(serial, 'Serial number') ??
-          (SERIAL_RE.test(serial) ? undefined : '3–60 characters: letters, digits, . _ -') ??
-          (chargers.some((c) => c.id.toLowerCase() === serial.toLowerCase()) ? 'This serial is already registered. Pick it under Existing.' : undefined),
+          serialProblem(serial) ??
+          (chargers.some((c) => c.id.toUpperCase() === serial) ? 'This serial is already registered. Pick it under Existing.' : undefined),
         model: required(newCharger.model, 'Model'),
         power: required(newCharger.power, 'Power rating'),
-        firmware: required(newCharger.firmware, 'Firmware'),
         installDate: required(newCharger.installDate, 'Installation date'),
-        warrantyStart: required(newCharger.warrantyStart, 'Warranty start'),
-        warrantyEnd:
-          required(newCharger.warrantyEnd, 'Warranty end') ??
-          (newCharger.warrantyEnd < newCharger.warrantyStart ? 'Must be on or after warranty start' : undefined),
         location: required(newCharger.location, 'Location'),
       };
+      const wErrors = warrantyProblems(warranty, newCharger.installDate);
+      setWarrantyErrors(wErrors);
+      if (hasErrors(wErrors)) {
+        setChargerErrors(next);
+        return false;
+      }
     }
     setChargerErrors(next);
     return !hasErrors(next);
@@ -185,13 +193,10 @@ export function RaiseComplaintPage() {
     if (customerMode === 'existing') {
       next = { pick: customerId ? undefined : 'Select a customer from the list, or switch to New Customer' };
     } else {
-      next = {
-        name: required(newCustomer.name, 'Name'),
-        company: required(newCustomer.company, 'Company'),
-        phone: required(newCustomer.phone, 'Phone') ?? (PHONE_RE.test(newCustomer.phone.trim()) ? undefined : 'Enter a valid phone number'),
-        email: required(newCustomer.email, 'Email') ?? (EMAIL_RE.test(newCustomer.email.trim()) ? undefined : 'Enter a valid email'),
-        location: required(newCustomer.location, 'Location'),
-      };
+      next = validateCustomerFields(newCustomer);
+      // A customer who is already registered is picked, not added again.
+      if (duplicate) next.pick = `${duplicate.name} (${duplicate.id}) is already registered with this ${duplicate.field === 'phone' ? 'phone number' : 'email'}. Use that customer.`;
+      else if (checkingDuplicate) next.pick = 'Checking for an existing customer…';
     }
     setCustomerErrors(next);
     return !hasErrors(next);
@@ -246,13 +251,7 @@ export function RaiseComplaintPage() {
       } else if (savedCustomerId) {
         custId = savedCustomerId;
       } else {
-        customer = await createCustomer({
-          name: newCustomer.name.trim(),
-          company: newCustomer.company.trim(),
-          phone: newCustomer.phone.trim(),
-          email: newCustomer.email.trim(),
-          location: newCustomer.location.trim(),
-        });
+        customer = await createCustomer(customerPayload(newCustomer));
         custId = customer.id;
         setSavedCustomerId(custId);
       }
@@ -265,7 +264,7 @@ export function RaiseComplaintPage() {
         chgId = savedChargerId;
       } else {
         const charger = await createCharger({
-          id: newCharger.id.trim(),
+          id: normalizeSerial(newCharger.id),
           customerId: custId,
           model: newCharger.model.trim(),
           type: newCharger.type as ChargerType,
@@ -273,8 +272,7 @@ export function RaiseComplaintPage() {
           firmware: newCharger.firmware.trim(),
           status: 'Online',
           installDate: newCharger.installDate,
-          warrantyStart: newCharger.warrantyStart,
-          warrantyEnd: newCharger.warrantyEnd,
+          ...warrantyPayload(warranty),
           lastMaintenance: null,
           location: newCharger.location.trim(),
           address: newCharger.address.trim(),
@@ -416,8 +414,21 @@ export function RaiseComplaintPage() {
             ) : (
               <>
                 <div className="form-grid">
-                  <FormField label="Serial Number" required error={chargerErrors.id}>
-                    <input className="text-input" value={newCharger.id} onChange={setCh('id')} placeholder="RG-DC-120-10010" maxLength={60} autoFocus />
+                  <FormField
+                    label="Serial Number"
+                    required
+                    error={chargerErrors.id}
+                    hint={`${normalizeSerial(newCharger.id).length}/${SERIAL_LENGTH} letters and digits`}
+                  >
+                    <input
+                      className="text-input"
+                      value={newCharger.id}
+                      onChange={(e) => setNewCharger((f) => ({ ...f, id: normalizeSerial(e.target.value) }))}
+                      placeholder={SERIAL_EXAMPLE}
+                      maxLength={SERIAL_LENGTH}
+                      autoFocus
+                      style={{ fontFamily: 'monospace', letterSpacing: 0.5 }}
+                    />
                   </FormField>
                   <FormField label="Product Model" required error={chargerErrors.model}>
                     <input className="text-input" list="rc-charger-models" value={newCharger.model} onChange={(e) => onModelChange(e.target.value)} maxLength={120} />
@@ -436,18 +447,13 @@ export function RaiseComplaintPage() {
                   <FormField label="Power Rating" required error={chargerErrors.power}>
                     <input className="text-input" value={newCharger.power} onChange={setCh('power')} placeholder="60 kW" maxLength={40} />
                   </FormField>
-                  <FormField label="Firmware Version" required error={chargerErrors.firmware}>
+                  <FormField label="Firmware Version" hint="Optional" error={chargerErrors.firmware}>
                     <input className="text-input" value={newCharger.firmware} onChange={setCh('firmware')} placeholder="v4.2.1" maxLength={40} />
                   </FormField>
                   <FormField label="Installation Date" required error={chargerErrors.installDate}>
                     <input className="text-input" type="date" value={newCharger.installDate} onChange={setCh('installDate')} />
                   </FormField>
-                  <FormField label="Warranty Start" required error={chargerErrors.warrantyStart}>
-                    <input className="text-input" type="date" value={newCharger.warrantyStart} onChange={setCh('warrantyStart')} />
-                  </FormField>
-                  <FormField label="Warranty End" required error={chargerErrors.warrantyEnd}>
-                    <input className="text-input" type="date" value={newCharger.warrantyEnd} min={newCharger.warrantyStart} onChange={setCh('warrantyEnd')} />
-                  </FormField>
+                  <WarrantyFields value={warranty} onChange={setWarranty} installDate={newCharger.installDate} errors={warrantyErrors} />
                   <FormField label="Location" required error={chargerErrors.location}>
                     <select className="select-input" value={newCharger.location} onChange={setCh('location')}>
                       {locationOptions(newCharger.location).map((l) => (
@@ -523,29 +529,25 @@ export function RaiseComplaintPage() {
                     </div>
                   </>
                 ) : (
-                  <div className="form-grid">
-                    <FormField label="Customer Name" required error={customerErrors.name}>
-                      <input className="text-input" value={newCustomer.name} onChange={setCu('name')} maxLength={120} autoFocus />
-                    </FormField>
-                    <FormField label="Company" required error={customerErrors.company}>
-                      <input className="text-input" value={newCustomer.company} onChange={setCu('company')} maxLength={160} />
-                    </FormField>
-                    <FormField label="Phone" required error={customerErrors.phone}>
-                      <input className="text-input" value={newCustomer.phone} onChange={setCu('phone')} placeholder="+91 90000 00000" maxLength={30} />
-                    </FormField>
-                    <FormField label="Email" required error={customerErrors.email}>
-                      <input className="text-input" type="email" value={newCustomer.email} onChange={setCu('email')} />
-                    </FormField>
-                    <FormField label="Location" required error={customerErrors.location}>
-                      <select className="select-input" value={newCustomer.location} onChange={setCu('location')}>
-                        {locationOptions(newCustomer.location).map((l) => (
-                          <option key={l} value={l}>
-                            {l}
-                          </option>
-                        ))}
-                      </select>
-                    </FormField>
-                  </div>
+                  <>
+                    <CustomerFields
+                      value={newCustomer}
+                      onChange={setNewCustomer}
+                      errors={customerErrors}
+                      duplicate={duplicate}
+                      duplicateAction={{
+                        label: 'Use this customer',
+                        onClick: (dup) => {
+                          setCustomerMode('existing');
+                          setCustomerId(dup.id);
+                          setCustomerQuery('');
+                          setCustomerErrors({});
+                        },
+                      }}
+                      autoFocus
+                    />
+                    {customerErrors.pick && !duplicate && <div className="field-error" style={{ marginTop: 8 }}>{customerErrors.pick}</div>}
+                  </>
                 )}
               </>
           </>

@@ -64,7 +64,29 @@ export interface Ticket {
   rootCause: string;
   actionTaken: string;
   timeline: TimelineEvent[];
+  serviceReport: ServiceReport;
 }
+
+/** The engineer's field service report; a ticket with an engineer can't be resolved until it is complete. */
+export interface ServiceReport {
+  neVoltage: number | null;
+  npVoltage: number | null;
+  inputVoltage: number | null;
+  outputVoltage: number | null;
+  outputCurrent: number | null;
+  outputPowerKw: number | null;
+  earthResistance: number | null;
+  temperatureC: number | null;
+  otherReadings: string;
+  updatedBy: string;
+  updatedAt: string | null;
+  /** What is still missing; empty when the ticket can be closed. */
+  missing: string[];
+  /** False when no engineer is assigned (no field report needed). */
+  required: boolean;
+}
+
+export type ServiceReportInput = Partial<Omit<ServiceReport, 'updatedBy' | 'updatedAt' | 'missing' | 'required'>>;
 
 /** Payload for creating a ticket via the Raise Complaint workflow */
 export interface CreateTicketInput {

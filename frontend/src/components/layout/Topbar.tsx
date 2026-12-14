@@ -31,7 +31,7 @@ function titleForPath(pathname: string): string {
 interface SearchHit {
   key: string;
   icon: IconName;
-  group: 'Customers' | 'Chargers' | 'Tickets';
+  group: 'Customers' | 'Chargers' | 'Tickets' | 'Engineers' | 'More';
   title: string;
   sub: string;
   to: string;
@@ -39,11 +39,32 @@ interface SearchHit {
 
 const MAX_PER_GROUP = 5;
 
+const digitsOf = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '');
+
+/**
+ * A matcher for the search box: every word typed must appear in one of the record's fields
+ * (so "balaji chennai" finds Balaji in Chennai). A word made of digits also matches phone numbers
+ * written with spaces or +91 ("9845011223" finds "+91 98450 11223").
+ */
+export function makeMatcher(query: string) {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return (fields: (string | null | undefined)[], phones: (string | null | undefined)[] = []) => {
+    if (!words.length) return false;
+    const text = fields.map((f) => (f ?? '').toLowerCase());
+    const phoneDigits = phones.map((p) => digitsOf(p));
+    return words.every((w) => {
+      if (text.some((t) => t.includes(w))) return true;
+      const d = digitsOf(w);
+      return d.length >= 4 && d.length === w.replace(/[\s+\-()]/g, '').length && phoneDigits.some((p) => p.includes(d.slice(-10)));
+    });
+  };
+}
+
 export function Topbar() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
-  const { customers, chargers, tickets, getCustomerById } = useCrmData();
+  const { customers, chargers, tickets, engineers, getCustomerById, getEngineerById } = useCrmData();
   const [profileOpen, setProfileOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -52,14 +73,14 @@ export function Topbar() {
   const currentUser = user?.name ?? 'Guest';
   const roleLabel = user?.role.replace('_', ' ') ?? '';
 
-  // Search the data already loaded for the app: customers, chargers and tickets.
+  // Search the data already loaded for the app: customers, chargers, tickets and engineers.
   const hits = useMemo<SearchHit[]>(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     if (q.length < 2) return [];
-    const has = (...values: (string | null | undefined)[]) => values.some((v) => v?.toLowerCase().includes(q));
+    const match = makeMatcher(q);
 
     const customerHits = customers
-      .filter((c) => has(c.name, c.company, c.phone, c.email, c.id, c.location))
+      .filter((c) => match([c.name, c.company, c.email, c.id, c.location, c.phone, c.customerType, c.vehicleMake, c.vehicleModel], [c.phone]))
       .slice(0, MAX_PER_GROUP)
       .map<SearchHit>((c) => ({
         key: `cu-${c.id}`,
@@ -71,7 +92,10 @@ export function Topbar() {
       }));
 
     const chargerHits = chargers
-      .filter((ch) => has(ch.id, ch.model, ch.location, ch.address, getCustomerById(ch.customerId)?.name))
+      .filter((ch) => {
+        const owner = getCustomerById(ch.customerId);
+        return match([ch.id, ch.model, ch.type, ch.status, ch.location, ch.address, owner?.name, owner?.company], [owner?.phone]);
+      })
       .slice(0, MAX_PER_GROUP)
       .map<SearchHit>((ch) => ({
         key: `ch-${ch.id}`,
@@ -82,8 +106,15 @@ export function Topbar() {
         to: `/chargers?open=${encodeURIComponent(ch.id)}`,
       }));
 
-    const ticketHits = tickets
-      .filter((t) => has(t.id, t.category, t.description, t.chargerId, t.status, getCustomerById(t.customerId)?.name))
+    const matchingTickets = tickets.filter((t) => {
+      const cust = getCustomerById(t.customerId);
+      const eng = t.assignedEngineerId ? getEngineerById(t.assignedEngineerId) : undefined;
+      return match(
+        [t.id, t.category, t.subCategory, t.description, t.chargerId, t.status, t.priority, t.source, cust?.name, cust?.company, eng?.name],
+        [cust?.phone],
+      );
+    });
+    const ticketHits = matchingTickets
       .slice(0, MAX_PER_GROUP)
       .map<SearchHit>((t) => ({
         key: `tk-${t.id}`,
@@ -94,8 +125,32 @@ export function Topbar() {
         to: `/tickets/${encodeURIComponent(t.id)}`,
       }));
 
-    return [...customerHits, ...chargerHits, ...ticketHits];
-  }, [query, customers, chargers, tickets, getCustomerById]);
+    const engineerHits = engineers
+      .filter((e) => match([e.name, e.empId, e.id, e.location, e.specialization, e.status, e.phone], [e.phone]))
+      .slice(0, MAX_PER_GROUP)
+      .map<SearchHit>((e) => ({
+        key: `en-${e.id}`,
+        icon: 'engineers',
+        group: 'Engineers',
+        title: e.name,
+        sub: [e.empId, e.specialization, e.location, e.status].filter(Boolean).join(' · '),
+        to: `/engineers?open=${encodeURIComponent(e.id)}`,
+      }));
+
+    const more: SearchHit[] =
+      matchingTickets.length > MAX_PER_GROUP
+        ? [{
+            key: 'more-tickets',
+            icon: 'tickets',
+            group: 'More',
+            title: `See all ${matchingTickets.length} matching tickets`,
+            sub: 'Opens the Tickets list filtered by this search',
+            to: `/tickets?q=${encodeURIComponent(q)}`,
+          }]
+        : [];
+
+    return [...customerHits, ...chargerHits, ...ticketHits, ...engineerHits, ...more];
+  }, [query, customers, chargers, tickets, engineers, getCustomerById, getEngineerById]);
 
   // Close the dropdown when clicking anywhere else.
   useEffect(() => {
@@ -117,7 +172,16 @@ export function Topbar() {
       setOpen(false);
       return;
     }
-    if (!hits.length) return;
+    if (!hits.length) {
+      // Nothing in the quick results: Enter still searches the full ticket list.
+      if (e.key === 'Enter' && query.trim().length >= 2) {
+        e.preventDefault();
+        navigate(`/tickets?q=${encodeURIComponent(query.trim())}`);
+        setQuery('');
+        setOpen(false);
+      }
+      return;
+    }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setActive((i) => (i + 1) % hits.length);
@@ -139,7 +203,7 @@ export function Topbar() {
         <div className="search-box">
           <Icon name="search" size={15} />
           <input
-            placeholder="Search customers, chargers, tickets…"
+            placeholder="Search customers, phone, chargers, tickets, engineers…"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -148,7 +212,7 @@ export function Topbar() {
             }}
             onFocus={() => setOpen(true)}
             onKeyDown={onKeyDown}
-            aria-label="Search customers, chargers and tickets"
+            aria-label="Search customers, chargers, tickets and engineers"
           />
           {query && (
             <button className="search-clear" onClick={() => setQuery('')} title="Clear search" type="button">
@@ -158,7 +222,11 @@ export function Topbar() {
         </div>
         {showDropdown && (
           <div className="search-results card" role="listbox">
-            {hits.length === 0 && <div className="search-empty">No customers, chargers or tickets match “{query.trim()}”.</div>}
+            {hits.length === 0 && (
+              <div className="search-empty">
+                Nothing matches “{query.trim()}”. Check the spelling, or search by ticket id, serial number or phone number.
+              </div>
+            )}
             {hits.map((hit, i) => (
               <React.Fragment key={hit.key}>
                 {(i === 0 || hits[i - 1].group !== hit.group) && <div className="search-group">{hit.group}</div>}

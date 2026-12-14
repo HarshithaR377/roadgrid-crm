@@ -10,31 +10,41 @@ import { actorFrom, audited, diffRows, recordAudit } from '../services/auditServ
 
 const isoDate = z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Must be a valid date');
 
+/** Length of every new ROADGRID serial number, e.g. 042500402R02005. */
+export const SERIAL_LENGTH = 15;
+/**
+ * Serial numbers of NEW chargers: exactly 15 letters and digits, stored in capitals.
+ * Chargers registered before this rule keep their serials; only new registrations and replacements are checked.
+ */
+const serialSchema = z
+  .string()
+  .trim()
+  .transform((v) => v.toUpperCase())
+  .refine((v) => /^[A-Z0-9]+$/.test(v), 'Serial number may only contain letters and digits')
+  .refine((v) => v.length === SERIAL_LENGTH, `Serial number must be exactly ${SERIAL_LENGTH} characters`);
+
 const baseSchema = z.object({
-  // The serial number is the primary key and appears in URLs, so keep it to a safe character set.
-  id: z
-    .string()
-    .trim()
-    .min(3)
-    .max(60)
-    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'Serial may only contain letters, digits, dot, dash and underscore'),
+  id: serialSchema,
   model: z.string().trim().min(1).max(120),
   type: z.enum(['AC', 'DC']),
   power: z.string().trim().min(1).max(40),
   installDate: isoDate,
-  warrantyStart: isoDate,
-  warrantyEnd: isoDate,
-  firmware: z.string().trim().min(1).max(40),
+  // With warrantyYears the dates are worked out on the server (from the invoice or installation date);
+  // without it, warrantyStart and warrantyEnd must be given.
+  invoiceDate: isoDate.nullable().optional(),
+  warrantyBasis: z.enum(['invoice', 'installation']).optional(),
+  warrantyYears: z.number().int().min(1).max(10).nullable().optional(),
+  warrantyStart: isoDate.optional(),
+  warrantyEnd: isoDate.optional(),
+  firmware: z.string().trim().max(40).optional(),
   status: z.enum(['Online', 'Offline', 'Fault', 'Under Maintenance']).optional(),
   lastMaintenance: isoDate.nullable().optional(),
   customerId: z.string().trim().min(1),
   location: z.string().trim().min(1).max(80),
   address: z.string().trim().max(300).optional(),
 });
-const createSchema = baseSchema.refine((c) => Date.parse(c.warrantyEnd) >= Date.parse(c.warrantyStart), {
-  message: 'Warranty end must be on or after warranty start',
-  path: ['warrantyEnd'],
-});
+// The warranty window is checked (or worked out) in the service.
+const createSchema = baseSchema;
 // The serial number can't be changed by an update; the warranty window is re-checked in the service.
 // 'Replaced' is accepted only so an edit form can send a replaced unit's status back unchanged;
 // the service refuses any actual change to or from 'Replaced'.
@@ -48,7 +58,7 @@ const replaceSchema = z.object({
   model: z.string().trim().min(1).max(120).optional(),
   type: z.enum(['AC', 'DC']).optional(),
   power: z.string().trim().min(1).max(40).optional(),
-  firmware: z.string().trim().min(1).max(40).optional(),
+  firmware: z.string().trim().max(40).optional(),
   installDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').refine((v) => !Number.isNaN(Date.parse(v)), 'Must be a valid date').optional(),
   reason: z.string().trim().min(3, 'Give a short reason').max(500),
 });

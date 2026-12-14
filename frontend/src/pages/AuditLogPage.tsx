@@ -9,7 +9,13 @@ import { getAuditLogsPage } from '@/services/auditService';
 import { usePagedFetch, useListState } from '@/hooks/useListState';
 import type { AuditAction, AuditEntity, AuditLogEntry } from '@/types/audit';
 
-const ENTITY_LABELS: Record<AuditEntity, string> = { customer: 'Customer', charger: 'Charger', ticket: 'Ticket', user: 'User login' };
+const ENTITY_LABELS: Record<AuditEntity, string> = {
+  customer: 'Customer',
+  charger: 'Charger',
+  ticket: 'Ticket',
+  user: 'User login',
+  warranty_transaction: 'Warranty purchase',
+};
 const FILTER_KEYS = ['entityType', 'action', 'from', 'to'] as const;
 
 /** Where clicking a record id goes (users have no page of their own; they live in Settings). */
@@ -18,6 +24,7 @@ function recordPath(e: AuditLogEntry): string | null {
   if (e.entityType === 'customer') return `/customers/${e.entityId}`;
   if (e.entityType === 'ticket') return `/tickets/${e.entityId}`;
   if (e.entityType === 'charger') return `/chargers?open=${encodeURIComponent(e.entityId)}`;
+  if (e.entityType === 'warranty_transaction') return '/warranty?tab=transactions';
   return null;
 }
 

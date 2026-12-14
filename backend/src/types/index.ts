@@ -31,7 +31,9 @@ export type ChargerType = 'AC' | 'DC';
 export type ChargerStatus = 'Online' | 'Offline' | 'Fault' | 'Under Maintenance' | 'Replaced';
 export type WarrantyStatus = 'Active' | 'Expiring Soon' | 'Expired';
 export type EngineerAvailability = 'Available' | 'Busy';
-export type EngineerSpecialization = 'AC Chargers' | 'DC Chargers';
+export type EngineerSpecialization = 'AC Chargers' | 'DC Chargers' | 'AC & DC Chargers';
+export type CustomerType = 'Individual' | 'Corporate';
+export type WarrantyBasis = 'invoice' | 'installation';
 export type EscalationLevel =
   | 'Level 1 – Support Engineer'
   | 'Level 2 – Senior Engineer'
@@ -50,6 +52,9 @@ export interface Customer {
   phone: string;
   email: string;
   location: string;
+  customerType: CustomerType;
+  vehicleMake: string;
+  vehicleModel: string;
   chargerIds: string[];
   activeTickets: number;
   warrantyStatus: WarrantyStatus | 'N/A';
@@ -64,6 +69,11 @@ export interface Charger {
   installDate: string;
   warrantyStart: string;
   warrantyEnd: string;
+  /** Where the warranty start comes from; warrantyYears is null for older chargers and hand-entered dates. */
+  invoiceDate: string | null;
+  warrantyBasis: WarrantyBasis;
+  warrantyYears: number | null;
+  /** Empty when not recorded. */
   firmware: string;
   status: ChargerStatus;
   lastMaintenance: string;
@@ -80,7 +90,8 @@ export interface Engineer {
   name: string;
   empId: string;
   location: string;
-  specialization: EngineerSpecialization;
+  /** null when not specified. */
+  specialization: EngineerSpecialization | null;
   status: EngineerAvailability;
   phone: string;
   openTicketsCount: number;
@@ -128,6 +139,33 @@ export interface Attachment {
   createdAt?: string;
   /** True when a real file is stored for this attachment and can be fetched from /attachments/:id/download. */
   downloadable?: boolean;
+  /** Set on field-service evidence: the engineer's selfie, the FRS report photo or an installed-and-working photo. */
+  purpose?: AttachmentPurpose | null;
+  /** Where the selfie was taken (from the engineer's device). */
+  latitude?: number | null;
+  longitude?: number | null;
+  gpsAccuracyM?: number | null;
+}
+
+export type AttachmentPurpose = 'selfie' | 'frs' | 'working';
+
+/** Readings and evidence an engineer must record before a ticket with an engineer can be resolved. */
+export interface ServiceReport {
+  neVoltage: number | null;
+  npVoltage: number | null;
+  inputVoltage: number | null;
+  outputVoltage: number | null;
+  outputCurrent: number | null;
+  outputPowerKw: number | null;
+  earthResistance: number | null;
+  temperatureC: number | null;
+  otherReadings: string;
+  updatedBy: string;
+  updatedAt: string | null;
+  /** Labels of what is still missing; empty when the ticket can be closed. */
+  missing: string[];
+  /** False when the ticket has no engineer, so no field report is needed to resolve it. */
+  required: boolean;
 }
 
 export interface Ticket {
@@ -155,6 +193,7 @@ export interface Ticket {
   rootCause: string;
   actionTaken: string;
   timeline: TimelineEvent[];
+  serviceReport: ServiceReport;
 }
 
 export interface CreateTicketInput {
@@ -178,8 +217,35 @@ export interface WarrantyRecord {
   model: string;
   warrantyStart: string;
   warrantyEnd: string;
+  invoiceDate: string | null;
+  installDate: string;
+  warrantyBasis: WarrantyBasis;
+  warrantyYears: number | null;
   status: WarrantyStatus;
   daysLeft: number;
+}
+
+export type WarrantyPaymentStatus = 'Pending' | 'Paid' | 'Failed' | 'Refunded';
+
+export interface WarrantyTransaction {
+  id: string;
+  txnNumber: string;
+  chargerId: string;
+  customerId: string;
+  planYears: number;
+  amount: number;
+  paymentMode: string;
+  paymentStatus: WarrantyPaymentStatus;
+  paymentRef: string;
+  /** YYYY-MM-DD */
+  purchasedAt: string;
+  notes: string;
+  /** Set once a Paid purchase has extended the charger's warranty. */
+  extendedFrom: string | null;
+  extendedTo: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ServiceHistoryRecord {

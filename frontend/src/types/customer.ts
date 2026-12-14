@@ -1,4 +1,4 @@
-import type { WarrantyStatus } from './common';
+import type { CustomerType, WarrantyStatus } from './common';
 
 export interface Customer {
   id: string;
@@ -7,6 +7,9 @@ export interface Customer {
   phone: string;
   email: string;
   location: string;
+  customerType: CustomerType;
+  vehicleMake: string;
+  vehicleModel: string;
   /** Denormalized fields, computed by the service layer from related chargers/tickets */
   chargerIds: string[];
   activeTickets: number;

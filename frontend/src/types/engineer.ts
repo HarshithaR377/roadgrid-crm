@@ -5,7 +5,8 @@ export interface Engineer {
   name: string;
   empId: string;
   location: string;
-  specialization: EngineerSpecialization;
+  /** null = not specified. */
+  specialization: EngineerSpecialization | null;
   status: EngineerAvailability;
   phone: string;
   /** Denormalized fields, computed by the service layer from tickets */

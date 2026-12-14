@@ -7,6 +7,7 @@ const canWrite = requireRole('ADMIN', 'SUPPORT_AGENT');
 
 router.get('/', customerController.list);
 router.get('/export', requireRole('ADMIN', 'MANAGER', 'SUPPORT_AGENT'), customerController.exportList);
+router.get('/check-duplicate', customerController.checkDuplicate);
 router.get('/:id', customerController.getOne);
 router.post('/', canWrite, customerController.create);
 router.put('/:id', canWrite, customerController.update);

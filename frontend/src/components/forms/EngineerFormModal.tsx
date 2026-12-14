@@ -4,7 +4,7 @@ import { useToast } from '@/context/ToastContext';
 import { useCrmData } from '@/context/CrmDataContext';
 import { createEngineer, updateEngineer } from '@/services/engineerService';
 import type { Engineer } from '@/types/engineer';
-import { IndianLocations, type EngineerAvailability, type EngineerSpecialization } from '@/types/common';
+import { ENGINEER_SPECIALIZATIONS, IndianLocations, type EngineerAvailability, type EngineerSpecialization } from '@/types/common';
 import { errorMessage } from '@/utils/permissions';
 import { FormField } from './FormField';
 import { PHONE_RE, hasErrors, required, type FieldErrors } from './formUtils';
@@ -25,7 +25,7 @@ export function EngineerFormModal({ engineer, onClose, onSaved }: EngineerFormMo
     name: engineer?.name ?? '',
     empId: engineer?.empId ?? '',
     location: engineer?.location ?? IndianLocations[0],
-    specialization: engineer?.specialization ?? 'AC Chargers',
+    specialization: engineer?.specialization ?? '',
     status: engineer?.status ?? 'Available',
     phone: engineer?.phone ?? '',
   });
@@ -54,7 +54,7 @@ export function EngineerFormModal({ engineer, onClose, onSaved }: EngineerFormMo
         name: form.name.trim(),
         empId: form.empId.trim(),
         location: form.location.trim(),
-        specialization: form.specialization as EngineerSpecialization,
+        specialization: (form.specialization || null) as EngineerSpecialization | null,
         status: form.status as EngineerAvailability,
         phone: form.phone.trim(),
       };
@@ -101,10 +101,14 @@ export function EngineerFormModal({ engineer, onClose, onSaved }: EngineerFormMo
             ))}
           </select>
         </FormField>
-        <FormField label="Specialization" required>
+        <FormField label="Specialization" hint="Optional">
           <select className="select-input" value={form.specialization} onChange={set('specialization')}>
-            <option value="AC Chargers">AC Chargers</option>
-            <option value="DC Chargers">DC Chargers</option>
+            <option value="">Not specified</option>
+            {ENGINEER_SPECIALIZATIONS.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
           </select>
         </FormField>
         <FormField label="Availability" required>

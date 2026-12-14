@@ -14,7 +14,8 @@ const baseSchema = z.object({
   name: z.string().trim().min(1).max(120),
   empId: z.string().trim().min(1).max(40),
   location: z.string().trim().min(1).max(80),
-  specialization: z.enum(['AC Chargers', 'DC Chargers']),
+  // Optional: an engineer may cover AC, DC or both, or not be specialised.
+  specialization: z.enum(['AC Chargers', 'DC Chargers', 'AC & DC Chargers']).nullable().optional(),
   status: z.enum(['Available', 'Busy']).optional(),
   phone: z
     .string()

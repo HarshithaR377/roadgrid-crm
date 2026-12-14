@@ -29,6 +29,15 @@ const CATEGORY = z.enum([
 const PRIORITY = z.enum(['Low', 'Medium', 'High', 'Critical']);
 const SOURCE = z.enum(['Phone Call', 'WhatsApp', 'Email', 'Website', 'Mobile App', 'Engineer', 'Customer Portal']);
 const STATUS = z.enum(['New', 'Assigned', 'In Progress', 'Resolved']);
+const coord = (min: number, max: number) =>
+  z.preprocess((v) => (v === '' || v === undefined ? undefined : Number(v)), z.number().min(min).max(max).optional());
+/** Multipart fields sent with a field-service photo. */
+const evidenceSchema = z.object({
+  purpose: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['selfie', 'frs', 'working']).optional()),
+  latitude: coord(-90, 90),
+  longitude: coord(-180, 180),
+  accuracyM: coord(0, 100000),
+});
 
 const createSchema = z.object({
   customerId: z.string().min(1),
@@ -74,7 +83,17 @@ function ticketFiltersFrom(req: Request): ticketService.TicketFilters {
     engineerId: req.query.engineerId as any,
     customerId: typeof req.query.customerId === 'string' ? req.query.customerId : undefined,
     chargerId: typeof req.query.chargerId === 'string' ? req.query.chargerId : undefined,
+    open: req.query.open === 'true',
+    assigned: req.query.assigned === 'true',
+    createdToday: req.query.created === 'today',
   };
+  // priority=High,Critical → several priorities at once (the dashboard's High Priority card).
+  if (typeof req.query.priority === 'string' && req.query.priority.includes(',')) {
+    const list = z.array(PRIORITY).safeParse(req.query.priority.split(','));
+    if (!list.success) throw ApiError.badRequest('priority must be Low, Medium, High or Critical');
+    filters.priorities = list.data;
+    filters.priority = undefined;
+  }
   if (req.query.sla !== undefined) {
     const sla = SLA_FILTER.safeParse(req.query.sla);
     if (!sla.success) throw ApiError.badRequest(`sla must be one of: ${SLA_FILTERS.join(', ')}`);
@@ -169,9 +188,44 @@ export const attachment = asyncHandler(async (req: Request, res: Response) => {
   await assertAccessible(req, req.params.id);
   const upload = await parseSingleUpload(req, res);
   const uploader = { id: req.user!.id, name: req.user!.name };
-  const updated = await ticketService.uploadAttachment(req.params.id, upload, uploader);
+  // Optional form fields next to the file: purpose (field-service evidence) and where the photo was taken.
+  const ev = evidenceSchema.safeParse(req.body ?? {});
+  if (!ev.success) throw ApiError.badRequest('Invalid photo details', ev.error.flatten());
+  const evidence = ev.data;
+  if (evidence.purpose && upload.attachmentType !== 'image') {
+    throw ApiError.badRequest('Upload a photo (JPG, PNG or WEBP) for the field service report');
+  }
+  if (evidence.purpose === 'selfie' && (evidence.latitude === undefined || evidence.longitude === undefined)) {
+    throw ApiError.badRequest('The selfie needs the GPS location. Allow location access on the device and try again.');
+  }
+  const updated = await ticketService.uploadAttachment(req.params.id, upload, uploader, evidence);
   notifyTicketActivity({ type: 'attachment', ticketId: updated.id, fileName: upload.originalName }, who(req));
   res.json(updated);
+});
+
+const reading = z.number().min(-100000).max(100000).nullable().optional();
+const serviceReportSchema = z.object({
+  neVoltage: reading,
+  npVoltage: reading,
+  inputVoltage: reading,
+  outputVoltage: reading,
+  outputCurrent: reading,
+  outputPowerKw: reading,
+  earthResistance: reading,
+  temperatureC: reading,
+  otherReadings: z.string().trim().max(2000).optional(),
+});
+
+/** PUT /tickets/:id/service-report — the engineer's readings (NE/NP voltage, operating parameters). */
+export const serviceReport = asyncHandler(async (req: Request, res: Response) => {
+  await assertAccessible(req, req.params.id);
+  const parsed = serviceReportSchema.safeParse(req.body);
+  if (!parsed.success) throw ApiError.badRequest('Invalid service report', parsed.error.flatten());
+  res.json(
+    await audited({ entityType: 'ticket', action: 'update', actor: actorFrom(req.user), entityId: req.params.id }, () =>
+      ticketService.saveServiceReport(req.params.id, parsed.data, req.user?.name ?? 'Engineer'),
+    ),
+  );
 });
 
 export const troubleshootingStep = asyncHandler(async (req: Request, res: Response) => {

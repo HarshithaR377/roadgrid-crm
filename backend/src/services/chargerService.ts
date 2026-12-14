@@ -1,6 +1,7 @@
 import { pool, withTransaction } from '../config/db';
 import { ApiError } from '../utils/ApiError';
-import type { Charger } from '../types';
+import type { Charger, WarrantyBasis } from '../types';
+import { computeWarranty, toYmd } from '../utils/warranty';
 import { paged, type ListQuery, type Paged } from '../utils/listQuery';
 
 function mapRow(row: any): Charger {
@@ -12,7 +13,10 @@ function mapRow(row: any): Charger {
     installDate: new Date(row.install_date).toISOString(),
     warrantyStart: new Date(row.warranty_start).toISOString(),
     warrantyEnd: new Date(row.warranty_end).toISOString(),
-    firmware: row.firmware,
+    invoiceDate: row.invoice_date ? new Date(row.invoice_date).toISOString() : null,
+    warrantyBasis: row.warranty_basis ?? 'installation',
+    warrantyYears: row.warranty_years ?? null,
+    firmware: row.firmware ?? '',
     status: row.status,
     lastMaintenance: row.last_maintenance ? new Date(row.last_maintenance).toISOString() : '',
     customerId: row.customer_id,
@@ -85,9 +89,15 @@ export interface CreateChargerInput {
   type: 'AC' | 'DC';
   power: string;
   installDate: string;
-  warrantyStart: string;
-  warrantyEnd: string;
-  firmware: string;
+  /** Ignored when warrantyYears is set: the dates are then worked out from the basis and period. */
+  warrantyStart?: string;
+  warrantyEnd?: string;
+  invoiceDate?: string | null;
+  warrantyBasis?: WarrantyBasis;
+  /** null = custom dates entered by hand. */
+  warrantyYears?: number | null;
+  /** Optional; empty when unknown. */
+  firmware?: string;
   status?: Charger['status'];
   lastMaintenance?: string | null;
   customerId: string;
@@ -105,13 +115,22 @@ export async function createCharger(input: CreateChargerInput): Promise<Charger>
   const dup = await pool.query(`SELECT 1 FROM chargers WHERE id = $1`, [input.id]);
   if (dup.rows[0]) throw ApiError.conflict(`A charger with serial ${input.id} already exists`);
   await assertCustomerExists(input.customerId);
+  const w = resolveWarranty({
+    warrantyBasis: input.warrantyBasis ?? 'installation',
+    warrantyYears: input.warrantyYears ?? null,
+    invoiceDate: input.invoiceDate ? toYmd(input.invoiceDate) : null,
+    installDate: toYmd(input.installDate),
+    warrantyStart: input.warrantyStart,
+    warrantyEnd: input.warrantyEnd,
+  });
   await pool.query(
     `INSERT INTO chargers
-      (id, model, type, power, install_date, warranty_start, warranty_end, firmware, status, last_maintenance, customer_id, location, address, replaced_from_serial)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9::charger_status,'Online'),$10,$11,$12,$13,$14)`,
+      (id, model, type, power, install_date, warranty_start, warranty_end, invoice_date, warranty_basis, warranty_years,
+       firmware, status, last_maintenance, customer_id, location, address, replaced_from_serial)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12::charger_status,'Online'),$13,$14,$15,$16,$17)`,
     [
-      input.id, input.model, input.type, input.power, input.installDate, input.warrantyStart,
-      input.warrantyEnd, input.firmware, input.status ?? null, input.lastMaintenance ?? null,
+      input.id, input.model, input.type, input.power, toYmd(input.installDate), w.warrantyStart, w.warrantyEnd,
+      w.invoiceDate, w.warrantyBasis, w.warrantyYears, input.firmware ?? '', input.status ?? null, input.lastMaintenance ?? null,
       input.customerId, input.location, input.address ?? input.location, input.replacedFromSerial ?? null,
     ],
   );
@@ -120,10 +139,31 @@ export async function createCharger(input: CreateChargerInput): Promise<Charger>
 
 export async function updateCharger(id: string, patch: Partial<CreateChargerInput>): Promise<Charger> {
   const current = await getChargerById(id);
-  // Check the warranty window using whichever dates the row will have after this update.
-  const start = patch.warrantyStart ?? current.warrantyStart;
-  const end = patch.warrantyEnd ?? current.warrantyEnd;
-  if (Date.parse(end) < Date.parse(start)) throw ApiError.badRequest('Warranty end must be on or after warranty start');
+  // Work the warranty out again from whatever terms the row will have after this update.
+  const raw = await pool.query(
+    `SELECT to_char(install_date, 'YYYY-MM-DD') AS install_ymd, to_char(invoice_date, 'YYYY-MM-DD') AS invoice_ymd,
+            to_char(warranty_start, 'YYYY-MM-DD') AS start_ymd, to_char(warranty_end, 'YYYY-MM-DD') AS end_ymd
+     FROM chargers WHERE id = $1`,
+    [id],
+  );
+  const r = raw.rows[0];
+  const w = resolveWarranty({
+    warrantyBasis: patch.warrantyBasis ?? current.warrantyBasis,
+    warrantyYears: patch.warrantyYears !== undefined ? patch.warrantyYears : current.warrantyYears,
+    invoiceDate: patch.invoiceDate !== undefined ? (patch.invoiceDate ? toYmd(patch.invoiceDate) : null) : r.invoice_ymd,
+    installDate: patch.installDate ? toYmd(patch.installDate) : r.install_ymd,
+    warrantyStart: patch.warrantyStart ?? r.start_ymd,
+    warrantyEnd: patch.warrantyEnd ?? r.end_ymd,
+  });
+  patch = {
+    ...patch,
+    warrantyStart: w.warrantyStart,
+    warrantyEnd: w.warrantyEnd,
+    invoiceDate: w.invoiceDate,
+    warrantyBasis: w.warrantyBasis,
+    warrantyYears: w.warrantyYears,
+  };
+  if (patch.installDate) patch.installDate = toYmd(patch.installDate);
   if (patch.customerId && patch.customerId !== current.customerId) await assertCustomerExists(patch.customerId);
   // 'Replaced' is only set by POST /chargers/:id/replace, and a replaced unit stays replaced.
   if (patch.status !== undefined && patch.status !== current.status) {
@@ -132,7 +172,8 @@ export async function updateCharger(id: string, patch: Partial<CreateChargerInpu
   }
   const colMap: Record<string, string> = {
     model: 'model', type: 'type', power: 'power', installDate: 'install_date',
-    warrantyStart: 'warranty_start', warrantyEnd: 'warranty_end', firmware: 'firmware',
+    warrantyStart: 'warranty_start', warrantyEnd: 'warranty_end', invoiceDate: 'invoice_date',
+    warrantyBasis: 'warranty_basis', warrantyYears: 'warranty_years', firmware: 'firmware',
     status: 'status', lastMaintenance: 'last_maintenance', customerId: 'customer_id', location: 'location',
     address: 'address', replacedFromSerial: 'replaced_from_serial',
   };
@@ -150,6 +191,32 @@ export async function updateCharger(id: string, patch: Partial<CreateChargerInpu
     await pool.query(`UPDATE chargers SET ${sets.join(', ')} WHERE id = $${values.length}`, values);
   }
   return getChargerById(id);
+}
+
+interface WarrantyInput {
+  warrantyBasis: WarrantyBasis;
+  warrantyYears: number | null;
+  invoiceDate: string | null;
+  installDate: string;
+  warrantyStart?: string;
+  warrantyEnd?: string;
+}
+
+/**
+ * The warranty columns to store. With a period (warrantyYears) the start is the invoice or installation
+ * date and the end is start + period; without one, the hand-entered start and end are kept.
+ */
+function resolveWarranty(t: WarrantyInput) {
+  if (t.warrantyBasis === 'invoice' && !t.invoiceDate) {
+    throw ApiError.badRequest('Enter the invoice date, or start the warranty from the installation date');
+  }
+  const computed = computeWarranty(t);
+  if (computed) return { ...computed, warrantyBasis: t.warrantyBasis, warrantyYears: t.warrantyYears, invoiceDate: t.invoiceDate };
+  if (!t.warrantyStart || !t.warrantyEnd) throw ApiError.badRequest('Choose a warranty period, or enter the warranty start and end dates');
+  const warrantyStart = toYmd(t.warrantyStart);
+  const warrantyEnd = toYmd(t.warrantyEnd);
+  if (warrantyEnd < warrantyStart) throw ApiError.badRequest('Warranty end must be on or after warranty start');
+  return { warrantyStart, warrantyEnd, warrantyBasis: t.warrantyBasis, warrantyYears: null, invoiceDate: t.invoiceDate };
 }
 
 /**

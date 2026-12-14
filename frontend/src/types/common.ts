@@ -78,7 +78,12 @@ export type WarrantyStatus = 'Active' | 'Expiring Soon' | 'Expired';
 
 export type EngineerAvailability = 'Available' | 'Busy';
 
-export type EngineerSpecialization = 'AC Chargers' | 'DC Chargers';
+export type EngineerSpecialization = 'AC Chargers' | 'DC Chargers' | 'AC & DC Chargers';
+export const ENGINEER_SPECIALIZATIONS: EngineerSpecialization[] = ['AC Chargers', 'DC Chargers', 'AC & DC Chargers'];
+export type CustomerType = 'Individual' | 'Corporate';
+export type WarrantyBasis = 'invoice' | 'installation';
+/** Field-service evidence photos an engineer uploads before a ticket can be closed. */
+export type AttachmentPurpose = 'selfie' | 'frs' | 'working';
 
 export type EscalationLevel =
   | 'Level 1 – Support Engineer'
@@ -130,6 +135,10 @@ export interface Attachment {
   createdAt?: string; // ISO datetime string
   /** True when a real file is stored and can be downloaded via downloadAttachment(). */
   downloadable?: boolean;
+  purpose?: AttachmentPurpose | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  gpsAccuracyM?: number | null;
 }
 
 export const IndianLocations = ['Bengaluru', 'Hyderabad', 'Chennai', 'Mumbai', 'Delhi', 'Pune'] as const;

@@ -11,8 +11,9 @@ import { fmtDate } from '@/utils/date';
 import { FormField } from './FormField';
 import { hasErrors, required, toDateInput, type FieldErrors } from './formUtils';
 
+import { SERIAL_EXAMPLE, SERIAL_LENGTH, normalizeSerial, serialProblem } from '@/utils/chargerRules';
+
 type Field = 'newSerial' | 'model' | 'type' | 'power' | 'firmware' | 'installDate' | 'reason';
-const SERIAL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{2,59}$/;
 
 function localToday(): string {
   const d = new Date();
@@ -60,14 +61,11 @@ export function ReplaceChargerModal({ charger, onClose, onReplaced }: ReplaceCha
   const warrantyCarried = oldWarrantyEnd > form.installDate;
 
   function validate(): boolean {
-    const serial = form.newSerial.trim();
+    const serial = normalizeSerial(form.newSerial);
     const next: FieldErrors<Field> = {
-      newSerial:
-        required(serial, 'New serial number') ??
-        (!SERIAL_RE.test(serial) ? '3–60 characters: letters, digits, . _ -' : serial === charger.id ? 'Must differ from the old serial' : undefined),
+      newSerial: serialProblem(serial) ?? (serial === charger.id ? 'Must differ from the old serial' : undefined),
       model: required(form.model, 'Model'),
       power: required(form.power, 'Power rating'),
-      firmware: required(form.firmware, 'Firmware'),
       installDate: required(form.installDate, 'Install date') ?? (form.installDate < oldInstall ? `Can't be before ${fmtDate(charger.installDate)}` : undefined),
       reason: form.reason.trim().length < 3 ? 'Give a short reason (at least 3 characters)' : undefined,
     };
@@ -79,7 +77,7 @@ export function ReplaceChargerModal({ charger, onClose, onReplaced }: ReplaceCha
     setSaving(true);
     try {
       const { newCharger } = await replaceCharger(charger.id, {
-        newSerial: form.newSerial.trim(),
+        newSerial: normalizeSerial(form.newSerial),
         model: form.model.trim(),
         type: form.type as ChargerType,
         power: form.power.trim(),
@@ -116,7 +114,8 @@ export function ReplaceChargerModal({ charger, onClose, onReplaced }: ReplaceCha
             Mark <b>{charger.id}</b> as <b>Replaced</b>. It keeps its ticket and service history and can no longer change status.
           </li>
           <li>
-            Register <b>{form.newSerial.trim()}</b> ({form.model.trim()}, {form.power.trim()}, firmware {form.firmware.trim()}) for{' '}
+            Register <b>{normalizeSerial(form.newSerial)}</b> ({form.model.trim()}, {form.power.trim()}
+            {form.firmware.trim() ? `, firmware ${form.firmware.trim()}` : ''}) for{' '}
             <b>{customer?.name ?? charger.customerId}</b> at {charger.address || charger.location}, installed {fmtDate(form.installDate)}, status Online.
           </li>
           <li>
@@ -154,8 +153,21 @@ export function ReplaceChargerModal({ charger, onClose, onReplaced }: ReplaceCha
         the replacement is different.
       </p>
       <div className="form-grid">
-        <FormField label="New Serial Number" required error={errors.newSerial}>
-          <input className="text-input" value={form.newSerial} onChange={set('newSerial')} placeholder="RG-DC-60-10020" maxLength={60} autoFocus />
+        <FormField
+          label="New Serial Number"
+          required
+          error={errors.newSerial}
+          hint={`${normalizeSerial(form.newSerial).length}/${SERIAL_LENGTH} letters and digits`}
+        >
+          <input
+            className="text-input"
+            value={form.newSerial}
+            onChange={(e) => setForm((f) => ({ ...f, newSerial: normalizeSerial(e.target.value) }))}
+            placeholder={SERIAL_EXAMPLE}
+            maxLength={SERIAL_LENGTH}
+            autoFocus
+            style={{ fontFamily: 'monospace', letterSpacing: 0.5 }}
+          />
         </FormField>
         <FormField label="Install Date" required error={errors.installDate}>
           <input className="text-input" type="date" value={form.installDate} min={oldInstall} onChange={set('installDate')} />
@@ -177,7 +189,7 @@ export function ReplaceChargerModal({ charger, onClose, onReplaced }: ReplaceCha
         <FormField label="Power Rating" required error={errors.power}>
           <input className="text-input" value={form.power} onChange={set('power')} maxLength={40} />
         </FormField>
-        <FormField label="Firmware Version" required error={errors.firmware}>
+        <FormField label="Firmware Version" hint="Optional" error={errors.firmware}>
           <input className="text-input" value={form.firmware} onChange={set('firmware')} maxLength={40} />
         </FormField>
       </div>

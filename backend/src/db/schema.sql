@@ -473,3 +473,95 @@ BEGIN
     END;
   END LOOP;
 END $$;
+
+-- ===================== December 2026 suggestions =====================
+
+-- A. Register Charger: firmware is optional (empty string when unknown). The warranty is worked out from
+-- the invoice date or the installation date (warranty_basis) plus warranty_years. warranty_years stays NULL
+-- for older chargers and for custom dates entered by hand.
+ALTER TABLE chargers ALTER COLUMN firmware SET DEFAULT '';
+ALTER TABLE chargers ADD COLUMN IF NOT EXISTS invoice_date   DATE NULL;
+ALTER TABLE chargers ADD COLUMN IF NOT EXISTS warranty_basis TEXT NOT NULL DEFAULT 'installation';
+ALTER TABLE chargers ADD COLUMN IF NOT EXISTS warranty_years INTEGER NULL;
+DO $$ BEGIN
+  ALTER TABLE chargers ADD CONSTRAINT chargers_warranty_basis_check CHECK (warranty_basis IN ('invoice', 'installation'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN
+  ALTER TABLE chargers ADD CONSTRAINT chargers_warranty_years_check CHECK (warranty_years IS NULL OR warranty_years BETWEEN 1 AND 10);
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- B. Engineers: specialization is optional, and an engineer can cover both AC and DC.
+ALTER TYPE engineer_specialization ADD VALUE IF NOT EXISTS 'AC & DC Chargers';
+ALTER TABLE engineers ALTER COLUMN specialization DROP NOT NULL;
+
+-- D. Customers: Individual or Corporate, plus the customer's vehicle.
+-- Existing customers are classified once: a company name different from the person's name means Corporate.
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS customer_type TEXT NULL;
+UPDATE customers SET customer_type = CASE WHEN company <> '' AND lower(company) <> lower(name) THEN 'Corporate' ELSE 'Individual' END
+WHERE customer_type IS NULL;
+ALTER TABLE customers ALTER COLUMN customer_type SET DEFAULT 'Individual';
+ALTER TABLE customers ALTER COLUMN customer_type SET NOT NULL;
+DO $$ BEGIN
+  ALTER TABLE customers ADD CONSTRAINT customers_customer_type_check CHECK (customer_type IN ('Individual', 'Corporate'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS vehicle_make  TEXT NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS vehicle_model TEXT NOT NULL DEFAULT '';
+-- Duplicate checks look customers up by the last 10 digits of the phone number and by email.
+CREATE INDEX IF NOT EXISTS idx_customers_phone_digits ON customers (right(regexp_replace(phone, '\D', '', 'g'), 10));
+CREATE INDEX IF NOT EXISTS idx_customers_email_lower ON customers (lower(email)) WHERE email <> '';
+
+-- E. Warranty purchases (e.g. an extended warranty bought online), with their payment status.
+-- When a purchase is Paid, the charger's warranty end moves out by plan_years (extended_from / extended_to
+-- record what changed, and stop the same purchase extending it twice).
+CREATE TABLE IF NOT EXISTS warranty_transactions (
+  id              BIGSERIAL PRIMARY KEY,
+  txn_number      TEXT NOT NULL UNIQUE, -- e.g. WTX-2026-00001
+  charger_id      TEXT NOT NULL REFERENCES chargers (id) ON DELETE CASCADE,
+  customer_id     TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+  plan_years      INTEGER NOT NULL CHECK (plan_years BETWEEN 1 AND 10),
+  amount          NUMERIC(12, 2) NOT NULL CHECK (amount >= 0),
+  payment_mode    TEXT NOT NULL,
+  payment_status  TEXT NOT NULL CHECK (payment_status IN ('Pending', 'Paid', 'Failed', 'Refunded')),
+  payment_ref     TEXT NOT NULL DEFAULT '',
+  purchased_at    DATE NOT NULL,
+  notes           TEXT NOT NULL DEFAULT '',
+  extended_from   DATE NULL,
+  extended_to     DATE NULL,
+  created_by      UUID NULL REFERENCES users (id) ON DELETE SET NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_warranty_transactions_charger ON warranty_transactions (charger_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_warranty_transactions_status ON warranty_transactions (payment_status, created_at DESC);
+DROP TRIGGER IF EXISTS trg_set_updated_at ON warranty_transactions;
+CREATE TRIGGER trg_set_updated_at BEFORE UPDATE ON warranty_transactions FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- F. Field service report: what the engineer must record before a ticket with an engineer can be resolved.
+-- Photos are ordinary ticket attachments tagged with a purpose; the selfie also keeps where it was taken.
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS purpose        TEXT NULL;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS latitude       DOUBLE PRECISION NULL;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS longitude      DOUBLE PRECISION NULL;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS gps_accuracy_m DOUBLE PRECISION NULL;
+DO $$ BEGIN
+  ALTER TABLE attachments ADD CONSTRAINT attachments_purpose_check CHECK (purpose IS NULL OR purpose IN ('selfie', 'frs', 'working'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+CREATE TABLE IF NOT EXISTS ticket_service_reports (
+  ticket_id         TEXT PRIMARY KEY REFERENCES tickets (id) ON DELETE CASCADE,
+  ne_voltage        NUMERIC(8, 2) NULL, -- Neutral–Earth
+  np_voltage        NUMERIC(8, 2) NULL, -- Neutral–Phase
+  input_voltage     NUMERIC(8, 2) NULL,
+  output_voltage    NUMERIC(8, 2) NULL,
+  output_current    NUMERIC(8, 2) NULL,
+  output_power_kw   NUMERIC(8, 2) NULL,
+  earth_resistance  NUMERIC(8, 2) NULL,
+  temperature_c     NUMERIC(6, 2) NULL,
+  other_readings    TEXT NOT NULL DEFAULT '',
+  updated_by        TEXT NOT NULL DEFAULT '',
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Warranty purchases are audited too.
+ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_entity_type_check;
+ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_entity_type_check
+  CHECK (entity_type IN ('customer', 'charger', 'ticket', 'user', 'warranty_transaction'));

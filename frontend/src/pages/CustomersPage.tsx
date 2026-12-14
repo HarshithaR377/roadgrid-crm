@@ -36,12 +36,17 @@ export function CustomersPage() {
         <>
           <div className="cell-link">{c.name}</div>
           <div className="cell-sub">
-            {c.company} · {c.id}
+            {[c.customerType, c.company, c.id].filter(Boolean).join(' · ')}
           </div>
         </>
       ),
     },
     { key: 'location', header: 'Location', sortKey: 'location', render: (c) => c.location },
+    {
+      key: 'vehicle',
+      header: 'Vehicle',
+      render: (c) => [c.vehicleMake, c.vehicleModel].filter(Boolean).join(' ') || <span className="cell-sub">—</span>,
+    },
     { key: 'chargers', header: 'Chargers', render: (c) => c.chargerIds.length },
     {
       key: 'activeTickets',

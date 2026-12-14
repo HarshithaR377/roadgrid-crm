@@ -37,16 +37,16 @@ export async function getDashboardStats(): Promise<StatCardData[]> {
   const { overdue, at_risk: atRisk } = slaRes.rows[0];
 
   return [
-    { label: 'Total Customers', value: customers.rows[0].n, icon: 'customers' },
-    { label: 'Total Chargers', value: chargerRows.rows.length, icon: 'chargers' },
-    { label: 'Open Tickets', value: openTickets, icon: 'tickets' },
-    { label: 'New Tickets Today', value: newToday, icon: 'new' },
-    { label: 'High Priority Tickets', value: highPriority, icon: 'priority' },
-    { label: 'Assigned to Engineers', value: assignedToEngineers, icon: 'engineer' },
-    { label: 'In Progress', value: inProgress, icon: 'waiting' },
-    { label: 'Resolved Tickets', value: resolved, icon: 'resolved' },
-    { label: 'Warranty Expiring Soon', value: warrantyExpiring, icon: 'warranty' },
-    // `link` lets the dashboard card open the matching ticket filter.
+    // `link` opens the list of exactly the records the card counts.
+    { label: 'Total Customers', value: customers.rows[0].n, icon: 'customers', link: '/customers' },
+    { label: 'Total Chargers', value: chargerRows.rows.length, icon: 'chargers', link: '/chargers' },
+    { label: 'Open Tickets', value: openTickets, icon: 'tickets', link: '/tickets?open=true' },
+    { label: 'New Tickets Today', value: newToday, icon: 'new', link: '/tickets?created=today' },
+    { label: 'High Priority Tickets', value: highPriority, icon: 'priority', link: '/tickets?priority=High,Critical&open=true' },
+    { label: 'Assigned to Engineers', value: assignedToEngineers, icon: 'engineer', link: '/tickets?assigned=true' },
+    { label: 'In Progress', value: inProgress, icon: 'waiting', link: '/tickets?status=In%20Progress' },
+    { label: 'Resolved Tickets', value: resolved, icon: 'resolved', link: '/tickets?status=Resolved' },
+    { label: 'Warranty Expiring Soon', value: warrantyExpiring, icon: 'warranty', link: '/warranty?status=Expiring%20Soon' },
     { label: 'SLA Overdue', value: overdue, icon: 'slaOverdue', link: '/tickets?sla=overdue' },
     { label: 'SLA At Risk', value: atRisk, icon: 'slaAtRisk', link: '/tickets?sla=at_risk' },
   ];

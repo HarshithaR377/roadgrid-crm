@@ -11,18 +11,27 @@ import type {
   TroubleshootResult,
   UpdateTicketInput,
 } from '@/types';
+import type { AttachmentPurpose } from '@/types/common';
+import type { ServiceReportInput } from '@/types/ticket';
 import { del, downloadFile, get, post, put, uploadForm } from './apiClient';
 import { listParamsQuery, toQueryString } from './listParams';
 
 export interface TicketFilters {
   query?: string;
   status?: TicketStatus | 'All';
-  priority?: Priority | 'All';
+  /** One priority, or several joined by commas (e.g. 'High,Critical'). */
+  priority?: Priority | 'All' | string;
   category?: string | 'All';
   engineerId?: string | 'All';
   customerId?: string;
   chargerId?: string;
   sla?: SlaFilter | 'All';
+  /** Not Resolved. */
+  open?: boolean;
+  /** Has an engineer and not Resolved. */
+  assigned?: boolean;
+  /** 'today' = raised today. */
+  created?: 'today';
 }
 
 function filterQuery(filters: TicketFilters) {
@@ -35,6 +44,9 @@ function filterQuery(filters: TicketFilters) {
     customerId: filters.customerId,
     chargerId: filters.chargerId,
     sla: filters.sla,
+    open: filters.open ? 'true' : undefined,
+    assigned: filters.assigned ? 'true' : undefined,
+    created: filters.created,
   };
 }
 
@@ -91,8 +103,27 @@ export async function addComment(ticketId: string, text: string, author = 'CS Ag
 }
 
 /** Uploads one file to the ticket. `onProgress` receives 0–100 while the file is being sent. */
-export async function uploadAttachment(ticketId: string, file: File, onProgress?: (percent: number) => void): Promise<Ticket> {
+export interface EvidenceDetails {
+  purpose: AttachmentPurpose;
+  latitude?: number;
+  longitude?: number;
+  accuracyM?: number;
+}
+
+export async function uploadAttachment(
+  ticketId: string,
+  file: File,
+  onProgress?: (percent: number) => void,
+  evidence?: EvidenceDetails,
+): Promise<Ticket> {
   const form = new FormData();
+  // Fields before the file, so the server has them when it reads the file part.
+  if (evidence) {
+    form.append('purpose', evidence.purpose);
+    if (evidence.latitude !== undefined) form.append('latitude', String(evidence.latitude));
+    if (evidence.longitude !== undefined) form.append('longitude', String(evidence.longitude));
+    if (evidence.accuracyM !== undefined) form.append('accuracyM', String(evidence.accuracyM));
+  }
   form.append('file', file);
   return uploadForm<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/attachments`, form, onProgress);
 }
@@ -107,6 +138,11 @@ export async function updateTroubleshootingStep(
   result: TroubleshootResult,
 ): Promise<Ticket> {
   return post<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/troubleshooting`, { stepIndex, result });
+}
+
+/** The engineer's readings for the field service report. */
+export async function saveServiceReport(ticketId: string, report: ServiceReportInput): Promise<Ticket> {
+  return put<Ticket>(`/tickets/${encodeURIComponent(ticketId)}/service-report`, report);
 }
 
 export async function saveServiceNote(

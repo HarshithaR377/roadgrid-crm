@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useCrmData } from '@/context/CrmDataContext';
 import { Avatar } from '@/components/common/Avatar';
 import { Badge } from '@/components/common/Badge';
@@ -21,6 +21,19 @@ export function EngineersPage() {
   const { pushToast } = useToast();
   const navigate = useNavigate();
   const [openEng, setOpenEng] = useState<Engineer | null>(null);
+  const [params, setParams] = useSearchParams();
+  const openParam = params.get('open');
+  useEffect(() => {
+    if (!openParam) return;
+    const eng = engineers.find((x) => x.id === openParam);
+    if (eng) {
+      setOpenEng(eng);
+      setParams((p) => {
+        p.delete('open');
+        return p;
+      }, { replace: true });
+    }
+  }, [openParam, engineers, setParams]);
   const [modal, setModal] = useState<'add' | 'edit' | 'delete' | null>(null);
   const canManage = isAdmin(user?.role);
 
@@ -54,7 +67,7 @@ export function EngineersPage() {
             <div className="kv-grid">
               <div className="kv">
                 <div className="k">Specialization</div>
-                <div className="v">{e.specialization}</div>
+                <div className="v">{e.specialization ?? 'Not specified'}</div>
               </div>
               <div className="kv">
                 <div className="k">Open Tickets</div>
@@ -79,7 +92,7 @@ export function EngineersPage() {
               <div>
                 <div style={{ fontSize: 16, fontWeight: 700 }}>{openEng.name}</div>
                 <div className="cell-sub">
-                  {openEng.empId} · {openEng.specialization}
+                  {openEng.empId}{openEng.specialization ? ` · ${openEng.specialization}` : ''}
                 </div>
               </div>
             </div>

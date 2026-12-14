@@ -14,8 +14,15 @@ import { usePagedFetch, useListState } from '@/hooks/useListState';
 import { ExportMenu } from '@/components/common/ExportMenu';
 
 const SLA_FILTER_KEYS = Object.keys(SLA_FILTER_LABELS) as SlaFilter[];
-// All filters live in the URL (?status=…&sla=overdue…) — the dashboard cards link straight to ?sla=….
-const FILTER_KEYS = ['status', 'priority', 'category', 'engineerId', 'sla'] as const;
+// All filters live in the URL (?status=…&sla=overdue…), so every dashboard card and chart links straight to its records.
+const FILTER_KEYS = ['status', 'priority', 'category', 'engineerId', 'sla', 'open', 'assigned', 'created'] as const;
+
+/** Quick views the dashboard cards open; shown as toggle chips. */
+const VIEW_CHIPS = [
+  { key: 'open', on: 'true', label: 'Open only', title: 'Tickets that are not Resolved' },
+  { key: 'assigned', on: 'true', label: 'With an engineer', title: 'Assigned to an engineer and not Resolved' },
+  { key: 'created', on: 'today', label: 'Raised today', title: 'Tickets raised today' },
+] as const;
 
 export function TicketsPage() {
   const { tickets, engineers, getCustomerById, dataVersion } = useCrmData();
@@ -42,10 +49,13 @@ export function TicketsPage() {
           category: f.category,
           engineerId: f.engineerId,
           sla: slaF,
+          open: f.open === 'true',
+          assigned: f.assigned === 'true',
+          created: f.created === 'today' ? 'today' : undefined,
         },
         { page: list.page, pageSize: list.pageSize, sortBy: list.sortBy, sortDir: list.sortDir },
       ),
-    [list.q, f.status, f.priority, f.category, f.engineerId, slaF, list.page, list.pageSize, list.sortBy, list.sortDir, dataVersion],
+    [list.q, f.status, f.priority, f.category, f.engineerId, slaF, f.open, f.assigned, f.created, list.page, list.pageSize, list.sortBy, list.sortDir, dataVersion],
   );
   const rows = result?.data ?? [];
 
@@ -116,6 +126,7 @@ export function TicketsPage() {
         </select>
         <select className="select-input" value={f.priority} onChange={(e) => list.setFilter('priority', e.target.value)}>
           <option value="All">All Priorities</option>
+          <option value="High,Critical">High + Critical</option>
           {PRIORITIES.map((s) => (
             <option key={s} value={s}>
               {s}
@@ -154,10 +165,26 @@ export function TicketsPage() {
           <Icon name="alert" size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
           Overdue ({overdueCount})
         </div>
+        {VIEW_CHIPS.map((c) => (
+          <div
+            key={c.key}
+            className={'chip' + (f[c.key] === c.on ? ' active' : '')}
+            onClick={() => list.setFilter(c.key, f[c.key] === c.on ? 'All' : c.on)}
+            title={c.title}
+          >
+            {c.label}
+          </div>
+        ))}
         <div style={{ marginLeft: 'auto' }}>
           <ExportMenu
             resource="tickets"
-            params={{ q: list.q, status: f.status, priority: f.priority, category: f.category, engineerId: f.engineerId, sla: slaF, sortBy: list.sortBy, sortDir: list.sortDir }}
+            params={{
+              q: list.q, status: f.status, priority: f.priority, category: f.category, engineerId: f.engineerId, sla: slaF,
+              open: f.open === 'true' ? 'true' : undefined,
+              assigned: f.assigned === 'true' ? 'true' : undefined,
+              created: f.created === 'today' ? 'today' : undefined,
+              sortBy: list.sortBy, sortDir: list.sortDir,
+            }}
           />
         </div>
       </div>

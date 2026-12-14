@@ -89,7 +89,7 @@ export function SettingsPage() {
                 <td>{e.name}</td>
                 <td>{e.empId}</td>
                 <td>{e.location}</td>
-                <td>{e.specialization}</td>
+                <td>{e.specialization ?? '—'}</td>
               </tr>
             ))}
           </tbody>

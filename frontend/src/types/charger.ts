@@ -1,4 +1,4 @@
-import type { ChargerStatus, ChargerType } from './common';
+import type { ChargerStatus, ChargerType, WarrantyBasis } from './common';
 
 export interface Charger {
   id: string; // serial number, e.g. RG-DC-120-10001
@@ -8,6 +8,12 @@ export interface Charger {
   installDate: string; // ISO date string
   warrantyStart: string; // ISO date string
   warrantyEnd: string; // ISO date string
+  invoiceDate: string | null; // ISO date string
+  /** The warranty starts on the invoice date or the installation date… */
+  warrantyBasis: WarrantyBasis;
+  /** …and lasts this many years; null = dates entered by hand (older chargers). */
+  warrantyYears: number | null;
+  /** Empty when not recorded. */
   firmware: string;
   status: ChargerStatus;
   lastMaintenance: string; // ISO date string

@@ -6,9 +6,11 @@ interface DonutChartProps {
   data: DistributionSlice[];
   size?: number;
   centerLabel?: string;
+  /** Makes slices and legend rows clickable (e.g. open the matching tickets). */
+  onSelect?: (slice: DistributionSlice) => void;
 }
 
-export function DonutChart({ data, size = 168, centerLabel = 'TICKETS' }: DonutChartProps) {
+export function DonutChart({ data, size = 168, centerLabel = 'TICKETS', onSelect }: DonutChartProps) {
   const total = data.reduce((s, d) => s + d.value, 0) || 1;
   const r = size / 2 - 14;
   const cx = size / 2;
@@ -29,6 +31,7 @@ export function DonutChart({ data, size = 168, centerLabel = 'TICKETS' }: DonutC
       color: toneColor(d.tone),
       label: d.label,
       value: d.value,
+      slice: d,
     };
   });
 
@@ -38,7 +41,19 @@ export function DonutChart({ data, size = 168, centerLabel = 'TICKETS' }: DonutC
         {total === 0 || data.every((d) => d.value === 0) ? (
           <circle cx={cx} cy={cy} r={r} fill="var(--grey-tint)" />
         ) : (
-          arcs.map((a, i) => <path key={i} d={a.d} fill={a.color} stroke="#fff" strokeWidth="1.5" />)
+          arcs.map((a, i) => (
+            <path
+              key={i}
+              d={a.d}
+              fill={a.color}
+              stroke="#fff"
+              strokeWidth="1.5"
+              className={onSelect ? 'chart-clickable' : undefined}
+              onClick={onSelect ? () => onSelect(a.slice) : undefined}
+            >
+              <title>{`${a.label}: ${a.value}`}</title>
+            </path>
+          ))
         )}
         <circle cx={cx} cy={cy} r={r * 0.58} fill="var(--surface)" />
         <text x={cx} y={cy - 3} textAnchor="middle" fontSize="18" fontWeight="700" fill="var(--ink)">
@@ -50,7 +65,12 @@ export function DonutChart({ data, size = 168, centerLabel = 'TICKETS' }: DonutC
       </svg>
       <div className="legend" style={{ flexDirection: 'column', gap: 8, marginTop: 0 }}>
         {data.map((d, i) => (
-          <div className="legend-item" key={i}>
+          <div
+            className={'legend-item' + (onSelect ? ' legend-link' : '')}
+            key={i}
+            onClick={onSelect ? () => onSelect(d) : undefined}
+            role={onSelect ? 'link' : undefined}
+          >
             <span className="legend-swatch" style={{ background: toneColor(d.tone) }} />
             <span>{d.label}</span>
             <span style={{ fontWeight: 700, color: 'var(--ink)' }}>{d.value}</span>
