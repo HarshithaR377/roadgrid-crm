@@ -32,4 +32,6 @@ const httpServer = app.listen(PORT, () => {
   console.log(`ROADGRID CRM backend listening on http://localhost:${PORT}`);
   startSlaMonitor();
 });
-startOcppServer(httpServer);
+// The CRM's own OCPP server is off by default: the chargers are connected to the company CMS, which the
+// Charger Management page reads from. Set OCPP_SERVER_ENABLED=true only to let chargers connect to the CRM directly.
+if (process.env.OCPP_SERVER_ENABLED === 'true') startOcppServer(httpServer);

@@ -4,6 +4,7 @@ import { requireRole } from '../middleware/auth';
 import { pool } from '../config/db';
 import { connectedClients } from '../ocppServer';
 import { actorFrom, recordAudit } from '../services/auditService';
+import { getCmsOverview } from '../integrations/roadgridCms';
 
 /**
  * Charger Management (OCPP 1.6J): live status of every charger and the commands an admin can send.
@@ -11,6 +12,15 @@ import { actorFrom, recordAudit } from '../services/auditService';
  */
 const router = Router();
 const canView = requireRole('ADMIN', 'MANAGER', 'SUPPORT_AGENT');
+
+// Read-only live data from the company Roadgrid CMS (the server the chargers connect to). See integrations/roadgridCms.ts.
+router.get('/overview', canView, async (_req, res, next) => {
+  try {
+    res.json(await getCmsOverview());
+  } catch (e) {
+    next(e);
+  }
+});
 
 // Only these commands can be sent: never pass an arbitrary action through to a charger.
 const COMMANDS = {

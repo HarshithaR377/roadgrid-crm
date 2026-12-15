@@ -1,68 +1,69 @@
 import { apiFetch } from './apiClient';
 
-/** Charger Management: live OCPP status and commands (backend: /api/cms). */
+/** Charger Management: read-only live data from the company Roadgrid CMS (backend: GET /api/cms/overview). */
 
-export interface LiveConnector {
-  connectorId: number;
+export interface CmsPort {
+  seq: number | null;
+  connectorType: string;
+  operational: string;
+  busy: boolean;
+  preparing: boolean;
+  faultCode: string | null;
+}
+
+export interface CmsCharger {
+  cmsId: number | null;
+  cpIdentity: string;
+  label: string;
+  name: string;
+  station: string;
+  chargerType: string;
+  outputType: string;
+  capacityKw: number | null;
+  ocppVersion: string;
+  ocppStatus: string;
+  connected: boolean;
   status: string;
-  errorCode: string;
-  info: string;
-  updatedAt: string;
+  reportedAt: string | null;
+  ports: CmsPort[];
+  /** The matching CRM charger, when the charge point ID equals a CRM charger ID. */
+  crmChargerId: string | null;
+  crmCustomer: string | null;
 }
 
-export interface LiveCharger {
-  id: string;
-  model: string;
-  type: string;
-  power: string;
+export interface CmsSession {
+  transactionId: number | null;
+  bookingId: number | null;
+  cpIdentity: string;
+  connectorId: number | null;
+  station: string;
+  startedAt: string | null;
+  lastUpdate: string | null;
+  soc: number | null;
+  kwh: number | null;
+  crmChargerId: string | null;
+}
+
+export interface CmsAlarm {
+  cpIdentity: string;
+  connectorId: number | null;
+  status: string;
   location: string;
-  crm_status: string;
-  customer_name: string | null;
-  connected: boolean;
-  vendor: string | null;
-  ocpp_model: string | null;
-  firmware: string | null;
-  last_seen_at: string | null;
-  last_boot_at: string | null;
-  connected_at: string | null;
-  connectors: LiveConnector[];
+  time: string | null;
+  crmChargerId: string | null;
 }
 
-export interface OcppTransaction {
-  id: number;
-  connector_id: number;
-  id_tag: string;
-  meter_start: number;
-  meter_stop: number | null;
-  started_at: string;
-  stopped_at: string | null;
-  stop_reason: string | null;
-}
-
-export interface OcppCommand {
-  id: number;
-  action: string;
-  payload: Record<string, unknown>;
-  response: unknown;
+export interface CmsOverview {
+  configured: boolean;
+  source: string;
+  fetchedAt: string | null;
   error: string | null;
-  sent_by_name: string | null;
-  sent_at: string;
+  summary: { total: number; connected: number; disconnected: number; chargingNow: number; alarms: number };
+  chargers: CmsCharger[];
+  sessions: CmsSession[];
+  alarms: CmsAlarm[];
 }
-
-export interface LiveChargerDetail {
-  connected: boolean;
-  transactions: OcppTransaction[];
-  commands: OcppCommand[];
-}
-
-const path = (id: string) => `/cms/chargers/${encodeURIComponent(id)}`;
 
 export const cmsService = {
-  list: () => apiFetch<LiveCharger[]>('/cms/chargers'),
-  detail: (id: string) => apiFetch<LiveChargerDetail>(path(id)),
-  send: (id: string, action: string, payload: object) =>
-    apiFetch<{ action: string; response: unknown }>(`${path(id)}/commands`, {
-      method: 'POST',
-      body: JSON.stringify({ action, payload }),
-    }),
+  overview: () => apiFetch<CmsOverview>('/cms/overview'),
 };

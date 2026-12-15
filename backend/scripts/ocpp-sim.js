@@ -51,12 +51,17 @@ cli.handle('TriggerMessage', ({ params }) => {
   }, 300);
   return { status: 'Accepted' };
 });
-cli.handle('GetConfiguration', () => ({
-  configurationKey: [
-    { key: 'HeartbeatInterval', readonly: false, value: '60' },
-    { key: 'NumberOfConnectors', readonly: true, value: '1' },
-  ],
-}));
+cli.handle('GetConfiguration', ({ params }) => {
+  console.log('← GetConfiguration', params);
+  const reply = {
+    configurationKey: [
+      { key: 'HeartbeatInterval', readonly: false, value: '60' },
+      { key: 'NumberOfConnectors', readonly: true, value: '1' },
+    ],
+  };
+  console.log('→ replied with', JSON.stringify(reply.configurationKey));
+  return reply;
+});
 cli.handle('ChangeConfiguration', ({ params }) => {
   console.log('← ChangeConfiguration', params);
   return { status: 'Accepted' };
