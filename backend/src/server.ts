@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import apiRouter from './routes';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { startSlaMonitor } from './jobs/slaMonitor';
+import { startOcppServer } from './ocppServer';
 
 dotenv.config();
 
@@ -27,8 +28,8 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 const PORT = Number(process.env.PORT) || 4000;
-app.listen(PORT, () => {
-  // eslint-disable-next-line no-console
+const httpServer = app.listen(PORT, () => {
   console.log(`ROADGRID CRM backend listening on http://localhost:${PORT}`);
   startSlaMonitor();
 });
+startOcppServer(httpServer);

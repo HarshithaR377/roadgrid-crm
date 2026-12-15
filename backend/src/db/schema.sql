@@ -565,3 +565,50 @@ CREATE TABLE IF NOT EXISTS ticket_service_reports (
 ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_entity_type_check;
 ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_entity_type_check
   CHECK (entity_type IN ('customer', 'charger', 'ticket', 'user', 'warranty_transaction'));
+
+
+-- ===== Charger Management (OCPP 1.6J) =====
+CREATE TABLE IF NOT EXISTS ocpp_charge_points (
+  charger_id      TEXT PRIMARY KEY REFERENCES chargers(id) ON DELETE CASCADE,
+  connected       BOOLEAN NOT NULL DEFAULT false,
+  vendor          TEXT NOT NULL DEFAULT '',
+  model           TEXT NOT NULL DEFAULT '',
+  firmware        TEXT NOT NULL DEFAULT '',
+  last_boot_at    TIMESTAMPTZ,
+  last_seen_at    TIMESTAMPTZ,
+  connected_at    TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS ocpp_connectors (
+  charger_id   TEXT NOT NULL REFERENCES chargers(id) ON DELETE CASCADE,
+  connector_id INT  NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'Unknown',
+  error_code   TEXT NOT NULL DEFAULT 'NoError',
+  info         TEXT NOT NULL DEFAULT '',
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (charger_id, connector_id)
+);
+
+CREATE TABLE IF NOT EXISTS ocpp_transactions (
+  id            SERIAL PRIMARY KEY,
+  charger_id    TEXT NOT NULL REFERENCES chargers(id) ON DELETE CASCADE,
+  connector_id  INT  NOT NULL,
+  id_tag        TEXT NOT NULL DEFAULT '',
+  meter_start   INT  NOT NULL DEFAULT 0,
+  meter_stop    INT,
+  started_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  stopped_at    TIMESTAMPTZ,
+  stop_reason   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS ocpp_commands (
+  id          BIGSERIAL PRIMARY KEY,
+  charger_id  TEXT NOT NULL REFERENCES chargers(id) ON DELETE CASCADE,
+  action      TEXT NOT NULL,
+  payload     JSONB NOT NULL DEFAULT '{}',
+  response    JSONB,
+  error       TEXT,
+  sent_by     UUID,
+  sent_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ocpp_commands_charger_idx ON ocpp_commands (charger_id, sent_at DESC);
