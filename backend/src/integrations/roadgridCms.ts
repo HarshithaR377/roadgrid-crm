@@ -182,9 +182,11 @@ function mapCharger(r: any): Omit<CmsCharger, 'crmChargerId' | 'crmCustomer'> {
   const ocppStatus = str(r.ocppStatus);
   return {
     cmsId: num(r.chargerId),
-    cpIdentity: str(r.cpIdentity),
+    // chargerName is the real charge point ID (it matches cp_identity in sessions). cpIdentity is the
+    // OCPP URL path and is shared by many chargers (e.g. "ocppws042500402R02"), so it is only a fallback.
+    cpIdentity: str(r.chargerName).trim() || str(r.cpIdentity),
     label: str(r.label),
-    name: str(r.chargerName),
+    name: str(r.label),
     station: str(r.station?.stationname),
     chargerType: str(r.chargerType),
     outputType: str(r.outputType),
