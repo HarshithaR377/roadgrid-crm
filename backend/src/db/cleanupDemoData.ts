@@ -5,6 +5,8 @@
  *   npm run cleanup-demo -- --apply           -> deletes it (one transaction: all or nothing)
  *   add --with-customers                      -> also deletes customers and chargers that no
  *                                                AiSensy complaint uses
+ *   add --with-engineers                      -> also deletes the seeded demo engineers (ENG-001 to
+ *                                                ENG-004), except any still assigned to a kept complaint
  *
  * Kept:
  *   - CRM logins in KEEP_EMAILS, plus any login whose name or email contains a KEEP_NAMES word
@@ -13,7 +15,7 @@
  *   - every other login
  *   - every other complaint, with its timeline, comments, emails, attachments rows, assignments,
  *     service history and notifications (removed automatically through ON DELETE CASCADE)
- * Engineers are not touched.
+ * Engineers are only touched with --with-engineers.
  */
 import { pool } from '../config/db';
 
@@ -23,6 +25,16 @@ const AISENSY_TICKET = `(t.source = 'WhatsApp' AND t.sub_category = 'WhatsApp ch
 
 const apply = process.argv.includes('--apply');
 const withCustomers = process.argv.includes('--with-customers');
+const withEngineers = process.argv.includes('--with-engineers');
+
+// The engineers created by seed.ts. Matched on ID, employee ID and name together, so a real engineer
+// who was later given one of these IDs is not deleted.
+const DEMO_ENGINEERS = [
+  { id: 'ENG-001', empId: 'RG-EMP-1042', name: 'Rahul Kumar' },
+  { id: 'ENG-002', empId: 'RG-EMP-1078', name: 'Arjun Rao' },
+  { id: 'ENG-003', empId: 'RG-EMP-1093', name: 'Sanjay Mehta' },
+  { id: 'ENG-004', empId: 'RG-EMP-1104', name: 'Priya Nair' },
+];
 
 async function main() {
   const client = await pool.connect();
@@ -63,18 +75,38 @@ async function main() {
     console.log(`Complaints to delete (all others): ${droppedTickets}`);
 
     if (withCustomers) {
-      const c = await client.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM customers c
-         WHERE NOT EXISTS (SELECT 1 FROM tickets t WHERE t.customer_id = c.id AND ${AISENSY_TICKET})`,
+      const c = await client.query<{ id: string; name: string; company: string }>(
+        `SELECT c.id, c.name, c.company FROM customers c
+         WHERE NOT EXISTS (SELECT 1 FROM tickets t WHERE t.customer_id = c.id AND ${AISENSY_TICKET}) ORDER BY c.id`,
       );
-      const ch = await client.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM chargers ch
-         WHERE NOT EXISTS (SELECT 1 FROM tickets t WHERE t.charger_id = ch.id AND ${AISENSY_TICKET})`,
+      const ch = await client.query<{ id: string }>(
+        `SELECT ch.id FROM chargers ch
+         WHERE NOT EXISTS (SELECT 1 FROM tickets t WHERE t.charger_id = ch.id AND ${AISENSY_TICKET}) ORDER BY ch.id`,
       );
-      console.log(`Customers to delete (no AiSensy complaint): ${c.rows[0].n}`);
-      console.log(`Chargers to delete (no AiSensy complaint): ${ch.rows[0].n}`);
+      console.log(`\nCustomers to delete (no AiSensy complaint): ${c.rows.length}`);
+      for (const r of c.rows) console.log(`  ✗ ${r.id} ${r.name} (${r.company})`);
+      console.log(`Chargers to delete (no AiSensy complaint): ${ch.rows.length}`);
+      if (ch.rows.length) console.log(`  ✗ ${ch.rows.map((r) => r.id).join(', ')}`);
     } else {
       console.log('Customers and chargers: not touched (add --with-customers to remove the ones no AiSensy complaint uses).');
+    }
+
+    let demoEngineerIds: string[] = [];
+    if (withEngineers) {
+      const e = await client.query<{ id: string; name: string; in_use: boolean }>(
+        `SELECT e.id, e.name,
+                EXISTS (SELECT 1 FROM tickets t WHERE t.assigned_engineer_id = e.id AND ${AISENSY_TICKET}) AS in_use
+         FROM engineers e
+         JOIN jsonb_to_recordset($1::jsonb) AS d(id text, "empId" text, name text)
+           ON d.id = e.id AND d."empId" = e.emp_id AND d.name = e.name
+         ORDER BY e.id`,
+        [JSON.stringify(DEMO_ENGINEERS)],
+      );
+      demoEngineerIds = e.rows.filter((r) => !r.in_use).map((r) => r.id);
+      console.log(`\nDemo engineers to delete: ${demoEngineerIds.length}`);
+      for (const r of e.rows) console.log(`  ${r.in_use ? '! kept (assigned to an AiSensy complaint):' : '✗'} ${r.id} ${r.name}`);
+    } else {
+      console.log('Engineers: not touched (add --with-engineers to remove the seeded demo engineers).');
     }
 
     if (!apply) {
@@ -93,6 +125,9 @@ async function main() {
       await client.query(
         `DELETE FROM customers c WHERE NOT EXISTS (SELECT 1 FROM tickets t WHERE t.customer_id = c.id AND ${AISENSY_TICKET})`,
       );
+    }
+    if (demoEngineerIds.length) {
+      await client.query('DELETE FROM engineers WHERE id = ANY($1::text[])', [demoEngineerIds]);
     }
     await client.query('COMMIT');
     console.log('\nDone — the items above were deleted.\n');
