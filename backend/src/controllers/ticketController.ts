@@ -86,6 +86,7 @@ function ticketFiltersFrom(req: Request): ticketService.TicketFilters {
     open: req.query.open === 'true',
     assigned: req.query.assigned === 'true',
     createdToday: req.query.created === 'today',
+    fromAisensy: req.query.channel === 'aisensy',
   };
   // priority=High,Critical → several priorities at once (the dashboard's High Priority card).
   if (typeof req.query.priority === 'string' && req.query.priority.includes(',')) {

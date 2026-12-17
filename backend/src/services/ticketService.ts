@@ -29,6 +29,8 @@ export interface TicketFilters {
   assigned?: boolean;
   /** Raised today (server's calendar day, the same day the dashboard counts). */
   createdToday?: boolean;
+  /** Raised by the AiSensy WhatsApp chatbot (integrations/aisensy.ts sets this source and sub-category). */
+  fromAisensy?: boolean;
 }
 
 async function assembleTicket(id: string): Promise<Ticket> {
@@ -251,6 +253,7 @@ export function ticketWhere(filters: TicketFilters): { where: string; values: an
     values.push(start.toISOString(), end.toISOString());
     clauses.push(`t.created_date >= $${values.length - 1} AND t.created_date < $${values.length}`);
   }
+  if (filters.fromAisensy) clauses.push(`(t.source = 'WhatsApp' AND t.sub_category = 'WhatsApp chatbot')`);
   if (filters.category && filters.category !== 'All') { values.push(filters.category); clauses.push(`t.category = $${values.length}`); }
   if (filters.engineerId && filters.engineerId !== 'All') { values.push(filters.engineerId); clauses.push(`t.assigned_engineer_id = $${values.length}`); }
   // Fixed SQL fragments chosen by a whitelisted key — user input never reaches the SQL text.

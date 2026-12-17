@@ -32,6 +32,8 @@ export interface TicketFilters {
   assigned?: boolean;
   /** 'today' = raised today. */
   created?: 'today';
+  /** 'aisensy' = raised by the AiSensy WhatsApp chatbot. */
+  channel?: 'aisensy';
 }
 
 function filterQuery(filters: TicketFilters) {
@@ -47,6 +49,7 @@ function filterQuery(filters: TicketFilters) {
     open: filters.open ? 'true' : undefined,
     assigned: filters.assigned ? 'true' : undefined,
     created: filters.created,
+    channel: filters.channel,
   };
 }
 

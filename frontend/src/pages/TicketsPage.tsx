@@ -15,13 +15,14 @@ import { ExportMenu } from '@/components/common/ExportMenu';
 
 const SLA_FILTER_KEYS = Object.keys(SLA_FILTER_LABELS) as SlaFilter[];
 // All filters live in the URL (?status=…&sla=overdue…), so every dashboard card and chart links straight to its records.
-const FILTER_KEYS = ['status', 'priority', 'category', 'engineerId', 'sla', 'open', 'assigned', 'created'] as const;
+const FILTER_KEYS = ['status', 'priority', 'category', 'engineerId', 'sla', 'open', 'assigned', 'created', 'channel'] as const;
 
 /** Quick views the dashboard cards open; shown as toggle chips. */
 const VIEW_CHIPS = [
   { key: 'open', on: 'true', label: 'Open only', title: 'Tickets that are not Resolved' },
   { key: 'assigned', on: 'true', label: 'With an engineer', title: 'Assigned to an engineer and not Resolved' },
   { key: 'created', on: 'today', label: 'Raised today', title: 'Tickets raised today' },
+  { key: 'channel', on: 'aisensy', label: 'WhatsApp (AiSensy)', title: 'Complaints raised by the AiSensy WhatsApp chatbot' },
 ] as const;
 
 export function TicketsPage() {
@@ -52,10 +53,11 @@ export function TicketsPage() {
           open: f.open === 'true',
           assigned: f.assigned === 'true',
           created: f.created === 'today' ? 'today' : undefined,
+          channel: f.channel === 'aisensy' ? 'aisensy' : undefined,
         },
         { page: list.page, pageSize: list.pageSize, sortBy: list.sortBy, sortDir: list.sortDir },
       ),
-    [list.q, f.status, f.priority, f.category, f.engineerId, slaF, f.open, f.assigned, f.created, list.page, list.pageSize, list.sortBy, list.sortDir, dataVersion],
+    [list.q, f.status, f.priority, f.category, f.engineerId, slaF, f.open, f.assigned, f.created, f.channel, list.page, list.pageSize, list.sortBy, list.sortDir, dataVersion],
   );
   const rows = result?.data ?? [];
 
@@ -183,6 +185,7 @@ export function TicketsPage() {
               open: f.open === 'true' ? 'true' : undefined,
               assigned: f.assigned === 'true' ? 'true' : undefined,
               created: f.created === 'today' ? 'today' : undefined,
+              channel: f.channel === 'aisensy' ? 'aisensy' : undefined,
               sortBy: list.sortBy, sortDir: list.sortDir,
             }}
           />
