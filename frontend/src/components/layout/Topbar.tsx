@@ -14,7 +14,6 @@ const PAGE_TITLES: Record<string, string> = {
   tickets: 'Tickets / Complaints',
   engineers: 'Service Engineers',
   warranty: 'Warranty Management',
-  'charger-management': 'Charger Management',
   history: 'Service History',
   reports: 'Reports',
   settings: 'Settings',

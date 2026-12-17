@@ -14,7 +14,6 @@ import { TicketsPage } from '@/pages/TicketsPage';
 import { TicketDetailPage } from '@/pages/TicketDetailPage';
 import { EngineersPage } from '@/pages/EngineersPage';
 import { WarrantyPage } from '@/pages/WarrantyPage';
-import { ChargerManagementPage } from '@/pages/ChargerManagementPage';
 import { ServiceHistoryPage } from '@/pages/ServiceHistoryPage';
 import { ReportsPage } from '@/pages/ReportsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
@@ -59,7 +58,6 @@ function AuthenticatedApp() {
               <Route path="/tickets/:ticketId" element={<TicketDetailPage />} />
               <Route path="/engineers" element={<EngineersPage />} />
               <Route path="/warranty" element={<WarrantyPage />} />
-              <Route path="/charger-management" element={<ChargerManagementPage />} />
               <Route path="/history" element={<ServiceHistoryPage />} />
               <Route path="/reports" element={<ReportsPage />} />
               <Route path="/settings" element={<SettingsPage />} />

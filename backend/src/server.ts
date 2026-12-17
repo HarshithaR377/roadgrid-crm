@@ -5,7 +5,6 @@ import dotenv from 'dotenv';
 import apiRouter from './routes';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { startSlaMonitor } from './jobs/slaMonitor';
-import { startOcppServer } from './ocppServer';
 
 dotenv.config();
 
@@ -28,10 +27,7 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 const PORT = Number(process.env.PORT) || 4000;
-const httpServer = app.listen(PORT, () => {
+app.listen(PORT, () => {
   console.log(`ROADGRID CRM backend listening on http://localhost:${PORT}`);
   startSlaMonitor();
 });
-// The CRM's own OCPP server is off by default: the chargers are connected to the company CMS, which the
-// Charger Management page reads from. Set OCPP_SERVER_ENABLED=true only to let chargers connect to the CRM directly.
-if (process.env.OCPP_SERVER_ENABLED === 'true') startOcppServer(httpServer);

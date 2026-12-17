@@ -16,7 +16,6 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
   { to: '/customers', label: 'Customers', icon: 'customers' },
   { to: '/chargers', label: 'Chargers / Products', icon: 'chargers' },
-  { to: '/charger-management', label: 'Charger Management', icon: 'battery', roles: ['ADMIN', 'MANAGER', 'SUPPORT_AGENT'] },
   { to: '/tickets', label: 'Tickets / Complaints', icon: 'tickets' },
   { to: '/engineers', label: 'Service Engineers', icon: 'engineers' },
   { to: '/warranty', label: 'Warranty', icon: 'warranty' },
