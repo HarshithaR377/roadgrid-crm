@@ -24,6 +24,7 @@ const KIND_ICON: Record<InAppKind, { icon: IconName; tone: 'brand' | 'amber' | '
   TICKET_ATTACHMENT: { icon: 'paperclip', tone: 'grey' },
   SLA_AT_RISK: { icon: 'clock', tone: 'amber' },
   SLA_OVERDUE: { icon: 'alert', tone: 'red' },
+  PASSWORD_RESET_REQUEST: { icon: 'settings', tone: 'amber' },
 };
 
 /** "just now", "5 min ago", "3 h ago", "2 d ago", then the date. */
@@ -109,6 +110,7 @@ export function NotificationBell() {
         .catch(() => undefined);
     }
     if (n.ticketId) navigate(`/tickets/${encodeURIComponent(n.ticketId)}`);
+    else if (n.kind === 'PASSWORD_RESET_REQUEST') navigate('/settings');
   }
 
   async function markAll() {

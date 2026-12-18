@@ -17,7 +17,8 @@ export type InAppKind =
   | 'TICKET_COMMENT'
   | 'TICKET_ATTACHMENT'
   | 'SLA_AT_RISK'
-  | 'SLA_OVERDUE';
+  | 'SLA_OVERDUE'
+  | 'PASSWORD_RESET_REQUEST';
 
 export interface Actor {
   id?: string;
@@ -188,6 +189,16 @@ export async function notifySlaInApp(t: { id: string; level: 'AT_RISK' | 'OVERDU
       ? `${t.customerName} · ${t.priority} priority. The deadline has passed and the ticket is still open.`
       : `${t.customerName} · ${t.priority} priority. Less than 20% of the SLA time is left.`,
   });
+}
+
+/** Tells every active admin (except the requester) that a login is waiting for password approval. */
+export async function notifyPasswordResetRequest(u: { id: string; name: string; email: string }): Promise<void> {
+  await insert(await usersWithRoles(['ADMIN']), {
+    ticketId: null,
+    kind: 'PASSWORD_RESET_REQUEST',
+    title: `Password reset request: ${u.name}`,
+    body: `${u.name} (${u.email}) chose a new password on the Forgot password page. Approve or reject it in Settings → User Management.`,
+  }, u.id);
 }
 
 // ===================== The bell's API (current user only) =====================

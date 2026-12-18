@@ -6,6 +6,7 @@ import { ApiError } from '../utils/ApiError';
 import { signToken } from '../middleware/auth';
 import { notify } from '../notifications/notificationService';
 import { passwordResetEmail } from '../notifications/templates';
+import { notifyPasswordResetRequest } from '../notifications/inAppNotifications';
 import type { AuthUser } from '../types';
 
 /**
@@ -98,5 +99,100 @@ export async function resetPassword(token: string, newPassword: string): Promise
     await client.query(`UPDATE users SET password_hash = $1, password_changed_at = $3, updated_at = now() WHERE id = $2`, [hash, row.user_id, new Date()]);
     await client.query(`UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, [row.user_id]);
     return toAuthUser({ ...row, id: row.user_id });
+  });
+}
+
+// ===================== Forgot password without email (admin approval) =====================
+
+/** Pending requests older than this are ignored and cannot be approved. */
+const REQUEST_TTL = "interval '24 hours'";
+
+export interface PasswordResetRequest {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: string;
+  requestedAt: string;
+}
+
+/**
+ * The user chose a new password on the Forgot password page. It is stored as a pending request and
+ * only becomes their password when an admin approves it. Resolves the same way whether or not the
+ * email belongs to an active login, and always does the bcrypt work, so neither the answer nor its
+ * timing reveals which emails have accounts.
+ */
+export async function requestPasswordChange(email: string, newPassword: string): Promise<void> {
+  const hash = await bcrypt.hash(newPassword, 10);
+  const { rows } = await pool.query(`SELECT id, name, email FROM users WHERE email = $1 AND is_active`, [email.toLowerCase()]);
+  const user = rows[0];
+  if (!user) return;
+
+  await withTransaction(async (client) => {
+    await client.query(
+      `UPDATE password_reset_requests SET status = 'CANCELLED', decided_at = now() WHERE user_id = $1 AND status = 'PENDING'`,
+      [user.id],
+    );
+    await client.query(`INSERT INTO password_reset_requests (user_id, password_hash) VALUES ($1, $2)`, [user.id, hash]);
+  });
+
+  setImmediate(() => {
+    notifyPasswordResetRequest(user).catch((err) => {
+      // eslint-disable-next-line no-console
+      console.error('[in-app] password reset request notification failed:', (err as Error).message);
+    });
+  });
+}
+
+/** Requests waiting for an admin, newest first. */
+export async function listPendingRequests(): Promise<PasswordResetRequest[]> {
+  const { rows } = await pool.query(
+    `SELECT r.id::text AS id, u.id AS user_id, u.name, u.email, u.role, r.requested_at
+     FROM password_reset_requests r JOIN users u ON u.id = r.user_id
+     WHERE r.status = 'PENDING' AND u.is_active AND r.requested_at > now() - ${REQUEST_TTL}
+     ORDER BY r.requested_at DESC`,
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    userId: r.user_id,
+    name: r.name,
+    email: r.email,
+    role: r.role,
+    requestedAt: new Date(r.requested_at).toISOString(),
+  }));
+}
+
+/**
+ * Admin approves or rejects a request. Approving sets the user's password to the one they chose and
+ * signs out their other sessions (password_changed_at), like any other password change.
+ */
+export async function decidePasswordRequest(
+  requestId: string,
+  approve: boolean,
+  adminId: string,
+): Promise<{ userId: string; email: string }> {
+  return withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `SELECT r.id, r.user_id, r.password_hash, u.email
+       FROM password_reset_requests r JOIN users u ON u.id = r.user_id
+       WHERE r.id = $1 AND r.status = 'PENDING' AND u.is_active AND r.requested_at > now() - ${REQUEST_TTL}
+       FOR UPDATE OF r`,
+      [requestId],
+    );
+    const row = rows[0];
+    if (!row) throw ApiError.badRequest('This request was already handled, replaced by a newer one, or has expired.');
+
+    await client.query(
+      `UPDATE password_reset_requests SET status = $2, decided_at = now(), decided_by = $3 WHERE id = $1`,
+      [row.id, approve ? 'APPROVED' : 'REJECTED', adminId],
+    );
+    if (approve) {
+      await client.query(
+        `UPDATE users SET password_hash = $1, password_changed_at = $3, updated_at = now() WHERE id = $2`,
+        [row.password_hash, row.user_id, new Date()],
+      );
+      await client.query(`UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, [row.user_id]);
+    }
+    return { userId: row.user_id, email: row.email };
   });
 }

@@ -566,3 +566,19 @@ ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_entity_type_check;
 ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_entity_type_check
   CHECK (entity_type IN ('customer', 'charger', 'ticket', 'user', 'warranty_transaction'));
 
+
+-- ---------------------------------------------------------------------------
+-- Forgot password without email: the user chooses a new password on the Forgot password page and
+-- an admin approves it in Settings → User Management. Only the bcrypt hash is stored. A newer
+-- request from the same user cancels the older one; requests older than 24 hours are ignored.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS password_reset_requests (
+  id            BIGSERIAL PRIMARY KEY,
+  user_id       UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  password_hash TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED')),
+  requested_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decided_at    TIMESTAMPTZ NULL,
+  decided_by    UUID NULL REFERENCES users (id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_password_reset_requests_pending ON password_reset_requests (requested_at) WHERE status = 'PENDING';

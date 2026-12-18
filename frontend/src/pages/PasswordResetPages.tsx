@@ -22,19 +22,23 @@ function Shell({ title, subtitle, children }: { title: string; subtitle: string;
   );
 }
 
-/** #/forgot-password — asks for an email and sends a reset link. */
+/** #/forgot-password — the user chooses a new password; an admin approves it before it works. */
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const problem = passwordProblem(password) ?? (password !== confirm ? 'The two passwords do not match' : null);
+    if (problem) return setError(problem);
     setError(null);
     setSubmitting(true);
     try {
-      setDone(await requestPasswordReset(email));
+      setDone(await requestPasswordReset(email, password, confirm));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');
     } finally {
@@ -43,7 +47,7 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <Shell title="Forgot password" subtitle="We'll email you a link to set a new password.">
+    <Shell title="Forgot password" subtitle={`Choose a new password. An administrator must approve it before you can use it. ${PASSWORD_HINT}`}>
       {done ? (
         <div className="cell-sub" style={{ fontSize: 13, lineHeight: 1.5 }} role="status">
           {done}
@@ -52,11 +56,19 @@ export function ForgotPasswordPage() {
         <form onSubmit={submit}>
           <div className="field" style={{ marginBottom: 14 }}>
             <label htmlFor="fp-email">Email</label>
-            <input id="fp-email" type="email" className="text-input" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+            <input id="fp-email" type="email" className="text-input" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+          </div>
+          <div className="field" style={{ marginBottom: 12 }}>
+            <label htmlFor="fp-new">New password</label>
+            <input id="fp-new" type="password" className="text-input" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          </div>
+          <div className="field" style={{ marginBottom: 14 }}>
+            <label htmlFor="fp-confirm">Confirm new password</label>
+            <input id="fp-confirm" type="password" className="text-input" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
           </div>
           {error && <div style={{ color: 'var(--red)', fontSize: 13, marginBottom: 12 }}>{error}</div>}
           <button type="submit" className="btn btn-primary" disabled={submitting} style={{ width: '100%' }}>
-            {submitting ? 'Sending…' : 'Send reset link'}
+            {submitting ? 'Sending…' : 'Request new password'}
           </button>
         </form>
       )}

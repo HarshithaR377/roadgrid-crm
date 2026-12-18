@@ -35,8 +35,9 @@ export async function changePassword(currentPassword: string, newPassword: strin
 }
 
 /** Asks for a reset link. The answer is the same whether or not the email has an account. */
-export async function requestPasswordReset(email: string): Promise<string> {
-  return (await post<{ message: string }>('/auth/forgot-password', { email })).message;
+/** Forgot password: the chosen password waits for an admin to approve it (no email is sent). */
+export async function requestPasswordReset(email: string, newPassword: string, confirmPassword: string): Promise<string> {
+  return (await post<{ message: string }>('/auth/forgot-password', { email, newPassword, confirmPassword })).message;
 }
 
 /** Sets a new password with the one-time token from the reset email. */

@@ -39,7 +39,9 @@ export const me = asyncHandler(async (req: Request, res: Response) => {
 });
 
 const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(128), newPassword: PASSWORD });
-const forgotSchema = z.object({ email: z.string().trim().email().max(254) });
+const forgotSchema = z
+  .object({ email: z.string().trim().email().max(254), newPassword: PASSWORD, confirmPassword: z.string().max(128) })
+  .refine((d) => d.newPassword === d.confirmPassword, { message: 'The passwords do not match', path: ['confirmPassword'] });
 const resetSchema = z.object({ token: z.string().trim().min(20).max(200), newPassword: PASSWORD });
 
 /** POST /auth/change-password — returns a fresh token; other sessions are signed out. */
@@ -52,12 +54,22 @@ export const changePassword = asyncHandler(async (req: Request, res: Response) =
   res.json(result);
 });
 
-/** POST /auth/forgot-password — same answer whether or not the email has an account. */
+/**
+ * POST /auth/forgot-password — the user chooses a new password; it waits for an admin to approve it
+ * (no email is sent). Same answer whether or not the email has an account.
+ */
 export const forgotPassword = asyncHandler(async (req: Request, res: Response) => {
   const parsed = forgotSchema.safeParse(req.body);
-  if (!parsed.success) throw ApiError.badRequest('Enter a valid email address');
-  await passwordService.requestPasswordReset(parsed.data.email);
-  res.json({ message: 'If an account exists for that email, a password reset link has been sent. It expires in ' + passwordService.RESET_TOKEN_TTL_MINUTES + ' minutes.' });
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw ApiError.badRequest(issue?.path[0] === 'email' ? 'Enter a valid email address' : issue?.message ?? 'Invalid request');
+  }
+  await passwordService.requestPasswordChange(parsed.data.email, parsed.data.newPassword);
+  res.json({
+    message:
+      'Your request has been sent to the administrator. Once they approve it, you can sign in with your new password. ' +
+      'Until then, your old password keeps working.',
+  });
 });
 
 /** POST /auth/reset-password — completes a reset with the emailed one-time token. */

@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { asyncHandler } from '../middleware/errorHandler';
 import { ApiError } from '../utils/ApiError';
 import * as userService from '../services/userService';
-import { actorFrom, audited } from '../services/auditService';
+import { actorFrom, audited, recordAudit } from '../services/auditService';
+import * as passwordService from '../services/passwordService';
 
 const ROLE = z.enum(['ADMIN', 'SUPPORT_AGENT', 'ENGINEER', 'MANAGER']);
 
@@ -71,3 +72,33 @@ export const deactivate = asyncHandler(async (req: Request, res: Response) => {
     ),
   );
 });
+
+// ---------- Forgot password requests (no email: an admin approves the new password) ----------
+
+/** GET /users/password-requests — pending requests from the Forgot password page. */
+export const listPasswordRequests = asyncHandler(async (_req: Request, res: Response) => {
+  res.json(await passwordService.listPendingRequests());
+});
+
+function decide(approve: boolean) {
+  return asyncHandler(async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    if (!/^\d+$/.test(id)) throw ApiError.badRequest('Invalid request id');
+    const result = await passwordService.decidePasswordRequest(id, approve, req.user!.id);
+    if (approve) {
+      await recordAudit({
+        entityType: 'user',
+        entityId: result.userId,
+        action: 'update',
+        actor: actorFrom(req.user),
+        changes: { password: { from: null, to: '(reset approved by admin)' } },
+      });
+    }
+    res.json({ message: approve ? `New password approved for ${result.email}` : `Request from ${result.email} rejected` });
+  });
+}
+
+/** POST /users/password-requests/:id/approve — the user's chosen password becomes active. */
+export const approvePasswordRequest = decide(true);
+/** POST /users/password-requests/:id/reject — the request is dropped; the old password stays. */
+export const rejectPasswordRequest = decide(false);

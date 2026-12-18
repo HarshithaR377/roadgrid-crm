@@ -9,6 +9,7 @@ import { useToast } from '@/context/ToastContext';
 import { deactivateUser, getUsers, updateUser, type UserRecord } from '@/services/userService';
 import { errorMessage } from '@/utils/permissions';
 import { fmtDate } from '@/utils/date';
+import { PasswordRequests } from './PasswordRequests';
 
 /** Admin-only: create, edit, reset password, deactivate and reactivate logins. */
 export function UserManagement() {
@@ -52,6 +53,8 @@ export function UserManagement() {
 
   return (
     <>
+      <PasswordRequests />
+
       <div className="section-head">
         <h2>User Management</h2>
         <button className="btn btn-primary btn-sm" onClick={() => setEditing('new')}>

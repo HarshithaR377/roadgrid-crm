@@ -48,3 +48,26 @@ export async function updateUser(id: string, patch: UpdateUserInput): Promise<Us
 export async function deactivateUser(id: string): Promise<UserRecord> {
   return del<UserRecord>(`/users/${encodeURIComponent(id)}`);
 }
+
+// ---------- Forgot password requests (admin approves the new password) ----------
+
+export interface PasswordResetRequest {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  requestedAt: string; // ISO datetime string
+}
+
+export async function getPasswordRequests(): Promise<PasswordResetRequest[]> {
+  return get<PasswordResetRequest[]>('/users/password-requests');
+}
+
+export async function approvePasswordRequest(id: string): Promise<string> {
+  return (await post<{ message: string }>(`/users/password-requests/${encodeURIComponent(id)}/approve`, {})).message;
+}
+
+export async function rejectPasswordRequest(id: string): Promise<string> {
+  return (await post<{ message: string }>(`/users/password-requests/${encodeURIComponent(id)}/reject`, {})).message;
+}

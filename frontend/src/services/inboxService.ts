@@ -12,7 +12,8 @@ export type InAppKind =
   | 'TICKET_COMMENT'
   | 'TICKET_ATTACHMENT'
   | 'SLA_AT_RISK'
-  | 'SLA_OVERDUE';
+  | 'SLA_OVERDUE'
+  | 'PASSWORD_RESET_REQUEST';
 
 export interface InAppNotification {
   id: string;
